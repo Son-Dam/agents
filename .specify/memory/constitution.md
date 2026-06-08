@@ -1,50 +1,94 @@
-# [PROJECT_NAME] Constitution
-<!-- Example: Spec Constitution, TaskFlow Constitution, etc. -->
+<!--
+SYNC IMPACT REPORT
+==================
+Version change: N/A (initial) → 1.0.0
+Bump rationale: MINOR — initial creation; all sections added from template.
+
+Added sections:
+  - Core Principles (I–V, all new)
+  - Technical Standards (new)
+  - Development Workflow (new)
+  - Governance (new)
+
+Modified principles: N/A (initial creation)
+Removed sections: N/A
+
+Templates reviewed:
+  - .specify/templates/plan-template.md     ✅ Constitution Check is generic; no update needed
+  - .specify/templates/spec-template.md     ✅ No constitution-specific content; no update needed
+  - .specify/templates/tasks-template.md    ✅ No constitution-specific content; no update needed
+
+Deferred items: None — all placeholders resolved.
+-->
+
+# Agents Constitution
 
 ## Core Principles
 
-### [PRINCIPLE_1_NAME]
-<!-- Example: I. Library-First -->
-[PRINCIPLE_1_DESCRIPTION]
-<!-- Example: Every feature starts as a standalone library; Libraries must be self-contained, independently testable, documented; Clear purpose required - no organizational-only libraries -->
+### I. Agent-First Design
+Every feature MUST be implemented as a composable, self-contained agent capability.
+Agents MUST have a single, clearly-stated purpose; organizational-only agents without
+functional behavior are prohibited. Each agent MUST be independently testable and
+documented with explicit descriptions of its inputs, outputs, and intended context.
 
-### [PRINCIPLE_2_NAME]
-<!-- Example: II. CLI Interface -->
-[PRINCIPLE_2_DESCRIPTION]
-<!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args → stdout, errors → stderr; Support JSON + human-readable formats -->
+### II. Explicit Tool Contracts
+Every agent MUST define explicit contracts for all tool calls: structured JSON
+parameters for inputs, well-typed outputs, and documented error responses.
+Silent failures are prohibited — all errors MUST surface as structured, actionable
+responses that callers can reason about.
 
-### [PRINCIPLE_3_NAME]
-<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
-[PRINCIPLE_3_DESCRIPTION]
-<!-- Example: TDD mandatory: Tests written → User approved → Tests fail → Then implement; Red-Green-Refactor cycle strictly enforced -->
+### III. Test-First (NON-NEGOTIABLE)
+TDD is mandatory: tests MUST be written and user-approved before any implementation
+begins. The Red-Green-Refactor cycle MUST be strictly enforced. No implementation
+code may be merged without a corresponding failing test that was written first.
 
-### [PRINCIPLE_4_NAME]
-<!-- Example: IV. Integration Testing -->
-[PRINCIPLE_4_DESCRIPTION]
-<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
+### IV. Observability
+Structured logging is required for all agent operations. Tool call traces MUST be
+capturable for debugging. All known failure modes MUST be documented; unhandled
+error paths are not acceptable in production code.
 
-### [PRINCIPLE_5_NAME]
-<!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
-[PRINCIPLE_5_DESCRIPTION]
-<!-- Example: Text I/O ensures debuggability; Structured logging required; Or: MAJOR.MINOR.BUILD format; Or: Start simple, YAGNI principles -->
+### V. Simplicity
+YAGNI principles apply at all times. Start with the simplest solution that satisfies
+current requirements. Every abstraction layer or added complexity MUST be justified
+by a concrete, existing requirement — not speculative future needs.
 
-## [SECTION_2_NAME]
-<!-- Example: Additional Constraints, Security Requirements, Performance Standards, etc. -->
+## Technical Standards
 
-[SECTION_2_CONTENT]
-<!-- Example: Technology stack requirements, compliance standards, deployment policies, etc. -->
+**AI Integration**: GitHub Copilot (primary)
+**Scripting**: PowerShell (`.specify/scripts/powershell/`)
+**Workflow Tooling**: Spec Kit v0.8.14
+**Agent Definitions**: `.github/agents/` (Markdown, Copilot agent mode)
+**Prompt Templates**: `.github/prompts/`
+**Feature Specs**: `specs/`
 
-## [SECTION_3_NAME]
-<!-- Example: Development Workflow, Review Process, Quality Gates, etc. -->
+All tooling changes that affect the Spec Kit workflow MUST be reflected in the
+relevant `.specify/templates/` files.
 
-[SECTION_3_CONTENT]
-<!-- Example: Code review requirements, testing gates, deployment approval process, etc. -->
+## Development Workflow
+
+Features MUST follow the full Spec Kit lifecycle in order:
+
+1. `/speckit.specify` — author the feature specification
+2. `/speckit.clarify` — resolve ambiguities before design
+3. `/speckit.plan` — produce research and design artifacts
+4. `/speckit.tasks` — generate a dependency-ordered task list
+5. `/speckit.implement` — execute tasks
+
+Skipping lifecycle stages is not permitted without documented justification recorded
+in the feature spec. Constitution gates in `plan.md` MUST be verified before Phase 0
+research and re-checked after Phase 1 design.
 
 ## Governance
-<!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
 
-[GOVERNANCE_RULES]
-<!-- Example: All PRs/reviews must verify compliance; Complexity must be justified; Use [GUIDANCE_FILE] for runtime development guidance -->
+This constitution supersedes all other development practices and conventions.
+Amendments MUST be documented with a version bump following semantic versioning:
 
-**Version**: [CONSTITUTION_VERSION] | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
-<!-- Example: Version: 2.1.1 | Ratified: 2025-06-13 | Last Amended: 2025-07-16 -->
+- **MAJOR**: Removal or redefinition of an existing principle
+- **MINOR**: Addition of new principles or material expansion of existing guidance
+- **PATCH**: Clarifications, wording fixes, or non-semantic refinements
+
+All pull requests MUST verify compliance against the active constitution principles.
+Complexity violations MUST be recorded in the plan's Complexity Tracking table with
+justification. A constitution review SHOULD be performed at each MAJOR version bump.
+
+**Version**: 1.0.0 | **Ratified**: 2026-06-08 | **Last Amended**: 2026-06-08
