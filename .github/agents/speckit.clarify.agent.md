@@ -132,6 +132,7 @@ Execution steps:
 
 4. Sequential questioning loop (interactive):
     - Present EXACTLY ONE question at a time.
+    - If the tool `#tool:vscode/askQuestions` is available, use it to present the question and capture the answer. Otherwise, present the question in plain text and instruct the user on how to respond.
     - For multiple‑choice questions:
        - **Analyze all options** and determine the **most suitable option** based on:
           - Best practices for the project type
