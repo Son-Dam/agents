@@ -1,0 +1,46 @@
+"""Merge InterviewAnswer objects into WorkspaceProfile."""
+from __future__ import annotations
+from skill_gen.models.workspace_profile import WorkspaceProfile, InterviewAnswer
+
+
+def apply_answers(
+    profile: WorkspaceProfile,
+    answers: list[InterviewAnswer],
+    defer_unanswered: bool = False,
+) -> WorkspaceProfile:
+    """
+    Apply answers to profile:
+    - Sets gap.resolved=True + answer.applied_to_profile=True for each matched gap.
+    - If defer_unanswered=True, marks all remaining unresolved gaps as deferred=True.
+    Returns a new (not mutated) profile with answers merged.
+    """
+    updated = profile.model_copy(deep=True)
+
+    gap_by_id = {g.id: g for g in updated.gaps}
+
+    updated_answers: list[InterviewAnswer] = []
+    for answer in answers:
+        answer_copy = answer.model_copy()
+        if answer.gap_id in gap_by_id:
+            gap = gap_by_id[answer.gap_id]
+            gap.resolved = True
+            answer_copy.applied_to_profile = True
+        updated_answers.append(answer_copy)
+
+    # Merge with existing answers (preserve pre-existing ones)
+    existing_ids = {a.id for a in updated.interview_answers}
+    for answer in updated_answers:
+        if answer.id not in existing_ids:
+            updated.interview_answers.append(answer)
+        else:
+            for i, ea in enumerate(updated.interview_answers):
+                if ea.id == answer.id:
+                    updated.interview_answers[i] = answer
+                    break
+
+    if defer_unanswered:
+        for gap in updated.gaps:
+            if not gap.resolved:
+                gap.deferred = True
+
+    return updated

@@ -1,0 +1,3 @@
+2024-01-15 10:23:45 INFO  Starting server on port 8080
+2024-01-15 10:23:46 ERROR Database connection failed: timeout
+2024-01-15 10:23:47 INFO  Retry attempt 1/3

@@ -1,0 +1,44 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2024-01-15T10:00:00Z",
+  "last_updated_at": "2024-01-15T10:00:00Z",
+  "workspace_root": "/tmp/sample-repo",
+  "tech_stack": {
+    "languages": [{"language": "Python", "confidence": 0.99, "evidence": ["pyproject.toml"]}],
+    "frameworks": [{"framework": "FastAPI", "confidence": 0.9, "evidence": ["pyproject.toml"]}],
+    "runtimes": [], "package_managers": ["uv"], "detection_confidence": 0.95
+  },
+  "gaps": [],
+  "interview_answers": [],
+  "services": [],
+  "databases": [
+    {"id": "db-main", "db_type": "postgresql", "connection_env_var": "DATABASE_URL",
+     "table_names": ["users", "orders", "products"], "detection_evidence": [".env.example"]},
+    {"id": "db-cache", "db_type": "redis", "connection_env_var": "REDIS_URL",
+     "table_names": [], "detection_evidence": [".env.example"]}
+  ],
+  "log_sources": [
+    {"id": "log-file", "log_type": "file", "file_paths": ["/var/log/app.log"], "detection_evidence": ["Dockerfile"]},
+    {"id": "log-gcp", "log_type": "cloud_logging", "cloud_target": "my-project-123", "detection_evidence": [".env.example"]}
+  ],
+  "cloud_providers": [
+    {"provider_type": "gcp", "project_id": "my-project-123", "region": "us-central1",
+     "cli_tool": "gcloud", "detection_evidence": [".env.example"]}
+  ],
+  "existing_scripts": [
+    {"id": "make-test", "source": "Makefile", "name": "make test",
+     "command": "pytest tests/ --cov=src --cov-report=term-missing",
+     "purpose": "Run test suite with coverage", "detection_evidence": ["Makefile"]},
+    {"id": "make-deploy", "source": "Makefile", "name": "make deploy",
+     "command": "gcloud run deploy my-app --image gcr.io/my-project-123/my-app --region us-central1",
+     "purpose": "Deploy to Cloud Run", "detection_evidence": ["Makefile"]},
+    {"id": "make-migrate", "source": "Makefile", "name": "make migrate",
+     "command": "alembic upgrade head",
+     "purpose": "Run database migrations", "detection_evidence": ["Makefile"]},
+    {"id": "make-lint", "source": "Makefile", "name": "make lint",
+     "command": "ruff check src/ && mypy src/",
+     "purpose": "Lint and type-check source code", "detection_evidence": ["Makefile"]}
+  ],
+  "investigation_status": "complete",
+  "notes": []
+}

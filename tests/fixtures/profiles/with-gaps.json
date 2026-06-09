@@ -1,0 +1,44 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2024-01-15T10:00:00Z",
+  "last_updated_at": "2024-01-15T10:00:00Z",
+  "workspace_root": "/tmp/sample-repo",
+  "tech_stack": {"languages": [{"language": "Python", "confidence": 0.9, "evidence": ["pyproject.toml"]}], "frameworks": [], "runtimes": [], "package_managers": ["pip"], "detection_confidence": 0.9},
+  "gaps": [
+    {
+      "id": "gap-001",
+      "category": "log_path_ambiguous",
+      "description": "Cannot determine the application log file path",
+      "context": "Found LOG_FILE env var but value is empty",
+      "candidates": ["/var/log/app.log", "logs/app.log"],
+      "resolved": false,
+      "deferred": false
+    },
+    {
+      "id": "gap-002",
+      "category": "db_connection_missing",
+      "description": "Database type cannot be determined",
+      "context": "Multiple DB env vars found: DATABASE_URL, REPLICA_URL",
+      "candidates": ["postgresql", "mysql"],
+      "resolved": false,
+      "deferred": false
+    },
+    {
+      "id": "gap-003",
+      "category": "cloud_project_unknown",
+      "description": "GCP project ID not found in any configuration",
+      "context": "GCP_PROJECT_ID env var is set to empty string",
+      "candidates": [],
+      "resolved": false,
+      "deferred": false
+    }
+  ],
+  "interview_answers": [],
+  "services": [],
+  "databases": [],
+  "log_sources": [],
+  "cloud_providers": [],
+  "existing_scripts": [],
+  "investigation_status": "complete",
+  "notes": []
+}

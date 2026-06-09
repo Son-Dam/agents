@@ -1,0 +1,20 @@
+---
+name: {{ name }}
+description: {{ description }}
+skill_type: workflow
+---
+
+# {{ name }}
+
+{{ description }}
+
+## Steps
+
+{% for step in steps %}
+### Step {{ loop.index }}: {{ step.name }}
+
+**Skill**: `{{ step.skill }}`
+**Condition**: {{ step.condition }}
+**Fallback**: {{ step.fallback }}
+
+{% endfor %}

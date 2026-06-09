@@ -1,0 +1,20 @@
+---
+name: {{ skill.name }}
+description: {{ skill.description }}
+---
+
+# {{ skill.name }}
+
+{{ skill.description }}
+
+## Recent Errors
+```bash
+{{ skill.commands[0] }}
+```
+
+{% if skill.file_path %}
+## Tail Logs
+```bash
+tail -f {{ skill.file_path }}
+```
+{% endif %}

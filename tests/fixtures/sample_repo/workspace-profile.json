@@ -1,0 +1,269 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-06-09T21:50:57.810054Z",
+  "last_updated_at": "2026-06-09T21:50:57.810054Z",
+  "workspace_root": "C:\\Users\\snmqu\\source\\repos\\agents.worktrees\\agents-create-constitution-for-agents\\tests\\fixtures\\sample_repo",
+  "branch": null,
+  "tech_stack": {
+    "languages": [
+      {
+        "language": "JavaScript/TypeScript",
+        "version": null,
+        "confidence": 0.95,
+        "evidence": [
+          "package.json"
+        ]
+      }
+    ],
+    "frameworks": [
+      {
+        "framework": "Express.js",
+        "version": null,
+        "confidence": 0.9,
+        "evidence": [
+          "package.json"
+        ]
+      }
+    ],
+    "runtimes": [],
+    "package_managers": [
+      "npm"
+    ],
+    "detection_confidence": 0.9
+  },
+  "services": [],
+  "databases": [
+    {
+      "id": "migration-db",
+      "db_type": "postgresql",
+      "connection_env_var": null,
+      "schema_file": null,
+      "table_names": [
+        "users",
+        "orders"
+      ],
+      "detection_evidence": [
+        "C:\\Users\\snmqu\\source\\repos\\agents.worktrees\\agents-create-constitution-for-agents\\tests\\fixtures\\sample_repo\\migrations\\0001_initial.sql"
+      ]
+    },
+    {
+      "id": "env-postgresql",
+      "db_type": "postgresql",
+      "connection_env_var": "DATABASE_URL",
+      "schema_file": null,
+      "table_names": [],
+      "detection_evidence": [
+        "env var DATABASE_URL"
+      ]
+    }
+  ],
+  "log_sources": [
+    {
+      "id": "gcp-cloud-logging",
+      "log_type": "cloud_logging",
+      "file_paths": [],
+      "cloud_target": "my-project-123",
+      "log_format": null,
+      "detection_evidence": [
+        "env var GCP_PROJECT_ID"
+      ]
+    },
+    {
+      "id": "structlog-json",
+      "log_type": "structured",
+      "file_paths": [],
+      "cloud_target": null,
+      "log_format": "json",
+      "detection_evidence": [
+        "pyproject.toml"
+      ]
+    }
+  ],
+  "cloud_providers": [
+    {
+      "provider_type": "gcp",
+      "project_id": "my-project-123",
+      "region": null,
+      "services_detected": [],
+      "cli_tool": "gcloud",
+      "detection_evidence": [
+        "env var GCP_PROJECT_ID"
+      ]
+    }
+  ],
+  "existing_scripts": [
+    {
+      "id": "npm-start",
+      "source": "package.json",
+      "name": "npm run start",
+      "command": "npm run start",
+      "purpose": "NPM script: node server.js",
+      "script_path": null,
+      "detection_evidence": [
+        "package.json"
+      ]
+    },
+    {
+      "id": "npm-test",
+      "source": "package.json",
+      "name": "npm run test",
+      "command": "npm run test",
+      "purpose": "NPM script: jest --coverage",
+      "script_path": null,
+      "detection_evidence": [
+        "package.json"
+      ]
+    },
+    {
+      "id": "npm-build",
+      "source": "package.json",
+      "name": "npm run build",
+      "command": "npm run build",
+      "purpose": "NPM script: webpack --mode production",
+      "script_path": null,
+      "detection_evidence": [
+        "package.json"
+      ]
+    },
+    {
+      "id": "npm-lint",
+      "source": "package.json",
+      "name": "npm run lint",
+      "command": "npm run lint",
+      "purpose": "NPM script: eslint src/",
+      "script_path": null,
+      "detection_evidence": [
+        "package.json"
+      ]
+    },
+    {
+      "id": "pyproject-serve",
+      "source": "pyproject.toml",
+      "name": "serve",
+      "command": "serve",
+      "purpose": "Python entry point: backend.main:main",
+      "script_path": null,
+      "detection_evidence": [
+        "pyproject.toml"
+      ]
+    },
+    {
+      "id": "ci-test-2",
+      "source": "GitHub Actions",
+      "name": "ci: test-step-2",
+      "command": "pip install -e \".[dev]\"",
+      "purpose": "test-step-2",
+      "script_path": null,
+      "detection_evidence": [
+        "C:\\Users\\snmqu\\source\\repos\\agents.worktrees\\agents-create-constitution-for-agents\\tests\\fixtures\\sample_repo\\.github\\workflows\\ci.yml"
+      ]
+    },
+    {
+      "id": "ci-test-3",
+      "source": "GitHub Actions",
+      "name": "ci: test-step-3",
+      "command": "pytest tests/ --cov=src",
+      "purpose": "test-step-3",
+      "script_path": null,
+      "detection_evidence": [
+        "C:\\Users\\snmqu\\source\\repos\\agents.worktrees\\agents-create-constitution-for-agents\\tests\\fixtures\\sample_repo\\.github\\workflows\\ci.yml"
+      ]
+    },
+    {
+      "id": "ci-test-4",
+      "source": "GitHub Actions",
+      "name": "ci: test-step-4",
+      "command": "ruff check src/",
+      "purpose": "test-step-4",
+      "script_path": null,
+      "detection_evidence": [
+        "C:\\Users\\snmqu\\source\\repos\\agents.worktrees\\agents-create-constitution-for-agents\\tests\\fixtures\\sample_repo\\.github\\workflows\\ci.yml"
+      ]
+    },
+    {
+      "id": "ci-test-5",
+      "source": "GitHub Actions",
+      "name": "ci: Build Docker image",
+      "command": "docker build -t my-app .",
+      "purpose": "Build Docker image",
+      "script_path": null,
+      "detection_evidence": [
+        "C:\\Users\\snmqu\\source\\repos\\agents.worktrees\\agents-create-constitution-for-agents\\tests\\fixtures\\sample_repo\\.github\\workflows\\ci.yml"
+      ]
+    },
+    {
+      "id": "ci-test-6",
+      "source": "GitHub Actions",
+      "name": "ci: Deploy to staging",
+      "command": "gcloud auth configure-docker",
+      "purpose": "Deploy to staging",
+      "script_path": null,
+      "detection_evidence": [
+        "C:\\Users\\snmqu\\source\\repos\\agents.worktrees\\agents-create-constitution-for-agents\\tests\\fixtures\\sample_repo\\.github\\workflows\\ci.yml"
+      ]
+    },
+    {
+      "id": "make-test",
+      "source": "Makefile",
+      "name": "make test",
+      "command": "pytest tests/ --cov=src --cov-report=term-missing",
+      "purpose": "Make target: test",
+      "script_path": null,
+      "detection_evidence": [
+        "C:\\Users\\snmqu\\source\\repos\\agents.worktrees\\agents-create-constitution-for-agents\\tests\\fixtures\\sample_repo\\Makefile"
+      ]
+    },
+    {
+      "id": "make-lint",
+      "source": "Makefile",
+      "name": "make lint",
+      "command": "ruff check src/ && mypy src/",
+      "purpose": "Make target: lint",
+      "script_path": null,
+      "detection_evidence": [
+        "C:\\Users\\snmqu\\source\\repos\\agents.worktrees\\agents-create-constitution-for-agents\\tests\\fixtures\\sample_repo\\Makefile"
+      ]
+    },
+    {
+      "id": "make-deploy",
+      "source": "Makefile",
+      "name": "make deploy",
+      "command": "gcloud run deploy my-app --image gcr.io/my-project-123/my-app --region us-central1",
+      "purpose": "Make target: deploy",
+      "script_path": null,
+      "detection_evidence": [
+        "C:\\Users\\snmqu\\source\\repos\\agents.worktrees\\agents-create-constitution-for-agents\\tests\\fixtures\\sample_repo\\Makefile"
+      ]
+    },
+    {
+      "id": "make-migrate",
+      "source": "Makefile",
+      "name": "make migrate",
+      "command": "alembic upgrade head",
+      "purpose": "Make target: migrate",
+      "script_path": null,
+      "detection_evidence": [
+        "C:\\Users\\snmqu\\source\\repos\\agents.worktrees\\agents-create-constitution-for-agents\\tests\\fixtures\\sample_repo\\Makefile"
+      ]
+    }
+  ],
+  "gaps": [
+    {
+      "id": "gap-detected-001",
+      "category": "db_connection_missing",
+      "description": "Database 'migration-db' (postgresql) has no connection env var",
+      "context": "Database 'migration-db' of type postgresql was detected but no connection env var (e.g. DATABASE_URL) could be identified. Detection evidence: ['C:\\\\Users\\\\snmqu\\\\source\\\\repos\\\\agents.worktrees\\\\agents-create-constitution-for-agents\\\\tests\\\\fixtures\\\\sample_repo\\\\migrations\\\\0001_initial.sql']",
+      "candidates": [
+        "DATABASE_URL",
+        "DB_URL",
+        "DATABASE_DSN"
+      ],
+      "resolved": false,
+      "deferred": true,
+      "resolved_by": null
+    }
+  ],
+  "interview_answers": [],
+  "investigation_status": "complete",
+  "notes": []
+}

@@ -1,0 +1,6 @@
+[project]
+name = "backend-service"
+version = "0.1.0"
+dependencies = ["fastapi>=0.100", "sqlalchemy>=2", "structlog>=24"]
+[project.scripts]
+serve = "backend.main:main"

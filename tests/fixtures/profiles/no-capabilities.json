@@ -1,0 +1,9 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2024-01-15T10:00:00Z",
+  "last_updated_at": "2024-01-15T10:00:00Z",
+  "workspace_root": "/tmp/empty-repo",
+  "tech_stack": {"languages": [], "frameworks": [], "runtimes": [], "package_managers": [], "detection_confidence": 0.0},
+  "gaps": [], "interview_answers": [], "services": [], "databases": [], "log_sources": [],
+  "cloud_providers": [], "existing_scripts": [], "investigation_status": "complete", "notes": []
+}

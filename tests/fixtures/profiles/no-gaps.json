@@ -1,0 +1,19 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2024-01-15T10:00:00Z",
+  "last_updated_at": "2024-01-15T10:00:00Z",
+  "workspace_root": "/tmp/sample-repo",
+  "tech_stack": {"languages": [{"language": "Python", "confidence": 0.99, "evidence": ["pyproject.toml"]}], "frameworks": [{"framework": "FastAPI", "confidence": 0.9, "evidence": ["pyproject.toml"]}], "runtimes": [], "package_managers": ["uv"], "detection_confidence": 0.95},
+  "gaps": [],
+  "interview_answers": [],
+  "services": [],
+  "databases": [{"id": "main-db", "db_type": "postgresql", "connection_env_var": "DATABASE_URL", "table_names": ["users", "orders"], "detection_evidence": [".env.example"]}],
+  "log_sources": [{"id": "structlog", "log_type": "structured", "log_format": "json", "detection_evidence": ["pyproject.toml"]}],
+  "cloud_providers": [{"provider_type": "gcp", "project_id": "my-project-123", "cli_tool": "gcloud", "detection_evidence": [".env.example"]}],
+  "existing_scripts": [
+    {"id": "make-test", "source": "Makefile", "name": "make test", "command": "pytest tests/ --cov=src", "purpose": "Run tests", "detection_evidence": ["Makefile"]},
+    {"id": "make-deploy", "source": "Makefile", "name": "make deploy", "command": "gcloud run deploy my-app --image gcr.io/my-project-123/my-app", "purpose": "Deploy to Cloud Run", "detection_evidence": ["Makefile"]}
+  ],
+  "investigation_status": "complete",
+  "notes": []
+}
