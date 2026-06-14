@@ -8,8 +8,15 @@ from skill_gen.models.validation import ValidationIssue, ValidationSeverity, Val
 # Match absolute paths not starting with $ (env vars are runtime values)
 _ABS_PATH_RE = re.compile(r'(?<!\$)(/[^\s\'"`;|&>]+)')
 
-# Well-known system paths that always exist — skip validation
-_SYSTEM_PREFIXES = ("/usr/", "/bin/", "/sbin/", "/lib/", "/etc/", "/dev/", "/proc/", "/sys/")
+# Well-known system / runtime paths — skip static existence check.
+# These paths are valid shell targets but may not exist on the developer's
+# machine during code generation (e.g., /var/log/app.log on a macOS dev box).
+_SYSTEM_PREFIXES = (
+    "/usr/", "/bin/", "/sbin/", "/lib/",
+    "/etc/", "/dev/", "/proc/", "/sys/",
+    "/var/", "/tmp/", "/opt/", "/home/",
+    "/run/", "/mnt/", "/media/", "/data/",
+)
 
 
 def check_paths(skill: SkillFile, workspace_root: Path) -> list[ValidationIssue]:

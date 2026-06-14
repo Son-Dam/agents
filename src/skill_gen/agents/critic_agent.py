@@ -2,6 +2,10 @@
 from __future__ import annotations
 from skill_gen.models.skill import SkillFile
 from skill_gen.models.critique import CritiqueReport
+from skill_gen.models.provider import ProviderConfig
+from skill_gen.utils.logging import get_logger
+
+logger = get_logger(__name__)
 
 _INSTRUCTIONS = """\
 You are an adversarial code reviewer auditing AI-generated workspace skill files.
@@ -25,10 +29,11 @@ async def run_critic_agent(
     skills: list[SkillFile],
     iteration: int = 1,
     model_id: str = "openai/o4-mini",
+    provider: ProviderConfig | None = None,
 ) -> CritiqueReport:
     """Review skills for quality issues. Falls back to clean report when MAF unavailable."""
     try:
-        from skill_gen.utils.maf_client import _MAF_AVAILABLE, make_completion_agent
+        from skill_gen.utils.maf_client import _MAF_AVAILABLE, make_completion_agent, run_structured
         if not _MAF_AVAILABLE:
             raise ImportError("MAF not available")
 
@@ -38,6 +43,7 @@ async def run_critic_agent(
             model_id=model_id,
             name="CriticAgent",
             instructions=_INSTRUCTIONS,
+            provider=provider,
         )
 
         skills_json = json.dumps(
@@ -50,13 +56,14 @@ async def run_critic_agent(
             f"and identify any quality issues:\n\n{skills_json}"
         )
 
-        response = await agent.run(prompt, options={"response_format": CritiqueReport})
-        result: CritiqueReport = response.value
+        result = await run_structured(agent, prompt, CritiqueReport)
         # Enforce correct iteration number
         return result.model_copy(update={"iteration": iteration, "skills_reviewed": len(skills)})
 
-    except (ImportError, Exception):
-        # Stub: all skills are clean
+    except Exception as e:
+        if not isinstance(e, ImportError):
+            logger.warning("critic_agent_failed", error=str(e))
+        # Fallback: treat all skills as clean so the refine loop exits gracefully
         return CritiqueReport(
             iteration=iteration,
             skills_reviewed=len(skills),

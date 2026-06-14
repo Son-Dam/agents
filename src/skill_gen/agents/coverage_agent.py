@@ -3,6 +3,10 @@ from __future__ import annotations
 from skill_gen.models.coverage import CoverageReport
 from skill_gen.models.workspace_profile import WorkspaceProfile
 from skill_gen.models.registry import SkillRegistry
+from skill_gen.models.provider import ProviderConfig
+from skill_gen.utils.logging import get_logger
+
+logger = get_logger(__name__)
 
 _INSTRUCTIONS = """\
 You are a developer experience engineer assessing skill coverage for a workspace.
@@ -30,10 +34,11 @@ async def run_coverage_agent(
     profile: WorkspaceProfile,
     registry: SkillRegistry,
     model_id: str = "openai/gpt-4.1-nano",
+    provider: ProviderConfig | None = None,
 ) -> CoverageReport | None:
     """Supplement deterministic coverage with LLM-inferred patterns. Returns None on failure."""
     try:
-        from skill_gen.utils.maf_client import _MAF_AVAILABLE, make_completion_agent
+        from skill_gen.utils.maf_client import _MAF_AVAILABLE, make_completion_agent, run_structured
         if not _MAF_AVAILABLE:
             raise ImportError("MAF not available")
 
@@ -43,6 +48,7 @@ async def run_coverage_agent(
             model_id=model_id,
             name="CoverageAgent",
             instructions=_INSTRUCTIONS,
+            provider=provider,
         )
 
         payload = {
@@ -54,8 +60,9 @@ async def run_coverage_agent(
             + json.dumps(payload, indent=2, default=str)
         )
 
-        response = await agent.run(prompt, options={"response_format": CoverageReport})
-        return response.value
+        return await run_structured(agent, prompt, CoverageReport)
 
-    except (ImportError, Exception):
+    except Exception as e:
+        if not isinstance(e, ImportError):
+            logger.warning("coverage_agent_failed", error=str(e))
         return None

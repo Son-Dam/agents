@@ -31,6 +31,30 @@ class TestCritiqueLoop:
         assert mock_critic.call_count == 1  # early exit after 1st iteration
 
     @pytest.mark.asyncio
+    async def test_provider_threaded_to_agents(self, monkeypatch):
+        """run_critique_loop forwards the ProviderConfig to critic and refiner (B2)."""
+        from skill_gen.core.refinement import critique_loop
+        from skill_gen.models.provider import ProviderConfig, LLMProvider
+
+        issue = CritiqueIssue(skill_name="s1", issue_type=CritiqueIssueType.DESCRIPTION_VAGUE,
+                              description="Vague", suggested_fix="Be specific", severity="must_fix")
+        report = CritiqueReport(iteration=1, skills_reviewed=1, issues=[issue], clean_skills=[])
+
+        mock_critic = AsyncMock(return_value=report)
+        mock_refiner = AsyncMock(return_value=[_make_skill("s1")])
+        monkeypatch.setattr(critique_loop, "_call_critic_agent", mock_critic)
+        monkeypatch.setattr(critique_loop, "_call_refiner_agent", mock_refiner)
+
+        provider = ProviderConfig(provider=LLMProvider.OPENAI)
+        await critique_loop.run_critique_loop(
+            [_make_skill("s1")], max_iterations=1, provider=provider
+        )
+
+        # Provider must be passed positionally to both agent calls.
+        assert mock_critic.call_args.args[-1] is provider
+        assert mock_refiner.call_args.args[-1] is provider
+
+    @pytest.mark.asyncio
     async def test_max_iterations_respected(self, monkeypatch):
         """Loop does not exceed max_iterations."""
         from skill_gen.core.refinement import critique_loop
@@ -68,7 +92,7 @@ class TestCritiqueLoop:
             return first_report if call_count["n"] == 1 else second_report
 
         refined_skill = _make_skill("s1", desc="A very specific test skill that runs pytest")
-        async def mock_refiner(skills, issues):
+        async def mock_refiner(skills, issues, provider=None):
             return [refined_skill]
 
         monkeypatch.setattr(critique_loop, "_call_critic_agent", mock_critic)

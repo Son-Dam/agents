@@ -4,6 +4,10 @@ from pydantic import BaseModel
 from skill_gen.models.agent_contracts import CompositionResult
 from skill_gen.models.registry import SkillRegistry
 from skill_gen.models.workspace_profile import WorkspaceProfile
+from skill_gen.models.provider import ProviderConfig
+from skill_gen.utils.logging import get_logger
+
+logger = get_logger(__name__)
 
 _INSTRUCTIONS = """\
 You are a senior platform engineer composing end-to-end workflow skill files.
@@ -55,10 +59,11 @@ async def run_composer_agent(
     registry: SkillRegistry,
     profile: WorkspaceProfile,
     model_id: str = "openai/gpt-4.1",
+    provider: ProviderConfig | None = None,
 ) -> CompositionResult:
     """Compose workflow skills from validated registry. Falls back to empty result."""
     try:
-        from skill_gen.utils.maf_client import _MAF_AVAILABLE, make_completion_agent
+        from skill_gen.utils.maf_client import _MAF_AVAILABLE, make_completion_agent, run_structured
         if not _MAF_AVAILABLE:
             raise ImportError("MAF not available")
 
@@ -69,6 +74,7 @@ async def run_composer_agent(
             model_id=model_id,
             name="ComposerAgent",
             instructions=_INSTRUCTIONS,
+            provider=provider,
         )
 
         payload = {
@@ -84,8 +90,7 @@ async def run_composer_agent(
             + json.dumps(payload, indent=2, default=str)
         )
 
-        response = await agent.run(prompt, options={"response_format": _RawCompositionResult})
-        raw: _RawCompositionResult = response.value
+        raw = await run_structured(agent, prompt, _RawCompositionResult)
 
         valid_workflows: list[SkillFile] = []
         skipped = list(raw.skipped_patterns)
@@ -114,5 +119,7 @@ async def run_composer_agent(
             composition_notes=raw.composition_notes,
         )
 
-    except (ImportError, Exception):
+    except Exception as e:
+        if not isinstance(e, ImportError):
+            logger.warning("composer_agent_failed", error=str(e))
         return CompositionResult()

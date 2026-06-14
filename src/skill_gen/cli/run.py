@@ -48,20 +48,31 @@ async def _run_pipeline(
     from_phase: Optional[str],
     provider: str,
 ) -> None:
-    from skill_gen.core.coverage.assessor import assess_coverage
+    from skill_gen.core.coverage.assessor import assess_coverage_with_llm, regenerate_blocked_skills
     from skill_gen.core.generation.registry import build_registry, write_registry
     from skill_gen.core.interview.gap_detector import detect_gaps
     from skill_gen.core.interview.merger import apply_answers
     from skill_gen.core.investigation.analyzer import analyze_workspace
     from skill_gen.core.refinement.critique_loop import run_critique_loop
     from skill_gen.core.refinement.registry_updater import update_registry_from_history
-    from skill_gen.core.validation.gate import partition_by_gate
+    from skill_gen.core.validation.gate import apply_validation_to_registry, partition_by_gate
     from skill_gen.core.validation.static_validator import validate_skills
+    from skill_gen.models.provider import LLMProvider, ProviderConfig
     from skill_gen.models.registry import AgentFormat
 
     workspace_root = path.resolve()
     if not workspace_root.exists():
         typer.echo(f"Error: path {workspace_root} does not exist.", err=True)
+        raise typer.Exit(2)
+
+    try:
+        provider_config = ProviderConfig(provider=LLMProvider(provider))
+    except ValueError:
+        typer.echo(
+            f"Error: unknown provider '{provider}'. "
+            "Use 'github_models', 'openai', or 'anthropic'.",
+            err=True,
+        )
         raise typer.Exit(2)
 
     phases = ["investigate", "interview", "generate", "validate", "refine", "coverage", "compose"]
@@ -70,11 +81,25 @@ async def _run_pipeline(
     agent_format = AgentFormat.VSCODE if fmt == "vscode" else AgentFormat.CLAUDE
     profile_path = workspace_root / "workspace-profile.json"
 
+    if agent_format == AgentFormat.VSCODE:
+        from skill_gen.core.generation.adapters.vscode import VSCodeAdapter
+
+        adapter = VSCodeAdapter()
+    else:
+        from skill_gen.core.generation.adapters.claude import ClaudeAdapter
+
+        adapter = ClaudeAdapter()
+
+    # State shared across phases; reconstructed from disk when resuming via --from-phase.
+    skills: list = []
+    registry = None
+    allowed: list = []
+
     # Phase 1: Investigate
     if start_idx <= 0:
         typer.echo("[1/7] Investigating workspace...")
         try:
-            profile = await analyze_workspace(workspace_root, timeout_seconds=60)
+            profile = await analyze_workspace(workspace_root, timeout_seconds=60, provider=provider_config)
             profile_path.write_text(profile.model_dump_json(indent=2))
         except Exception as e:
             logger.error("investigate_failed", error=str(e))
@@ -104,17 +129,9 @@ async def _run_pipeline(
     if start_idx <= 2:
         typer.echo("[3/7] Generating skills...")
         try:
-            from skill_gen.core.generation.generator import generate_skills_from_profile
+            from skill_gen.core.generation.generator import generate_skills_with_llm
 
-            skills = generate_skills_from_profile(profile)
-            if agent_format == AgentFormat.VSCODE:
-                from skill_gen.core.generation.adapters.vscode import VSCodeAdapter
-
-                adapter = VSCodeAdapter()
-            else:
-                from skill_gen.core.generation.adapters.claude import ClaudeAdapter
-
-                adapter = ClaudeAdapter()
+            skills = await generate_skills_with_llm(profile, provider_config)
             for skill in skills:
                 adapter.write_skill(skill, workspace_root)
             registry = build_registry(
@@ -129,6 +146,22 @@ async def _run_pipeline(
             logger.error("generate_failed", error=str(e))
             typer.echo(f"Error in generate phase: {e}", err=True)
             raise typer.Exit(1)
+    else:
+        # Resuming past generate: rebuild skills deterministically + load registry from disk.
+        from skill_gen.core.generation.generator import generate_skills_from_profile
+        from skill_gen.models.registry import SkillRegistry
+
+        skills = generate_skills_from_profile(profile)
+        registry_path = adapter.get_registry_path(workspace_root)
+        if registry_path.exists():
+            registry = SkillRegistry.model_validate_json(registry_path.read_text())
+        else:
+            registry = build_registry(
+                skills,
+                workspace_root=str(workspace_root),
+                agent_format=agent_format,
+                output_root=workspace_root,
+            )
 
     # Phase 4: Validate
     if start_idx <= 3:
@@ -136,6 +169,8 @@ async def _run_pipeline(
         try:
             validation_result = await validate_skills(skills, profile=profile, workspace_root=workspace_root)
             allowed, blocked = partition_by_gate(skills, validation_result)
+            registry = apply_validation_to_registry(registry, validation_result)
+            write_registry(registry, adapter, workspace_root)
             if blocked:
                 typer.echo(f"  {len(blocked)} skill(s) blocked by validation errors")
             typer.echo(f"  Validation: {validation_result.overall}")
@@ -143,12 +178,18 @@ async def _run_pipeline(
             logger.error("validate_failed", error=str(e))
             typer.echo(f"Error in validate phase: {e}", err=True)
             raise typer.Exit(1)
+    else:
+        # Resuming past validate: allow skills not marked ERROR in the loaded registry.
+        blocked_names = {e.name for e in registry.skills if e.validation_status == "ERROR"}
+        allowed = [s for s in skills if s.name not in blocked_names]
 
     # Phase 5: Refine
     if start_idx <= 4:
         typer.echo("[5/7] Refining skills...")
         try:
-            histories, refined_skills = await run_critique_loop(allowed, max_iterations=max_refine_iterations)
+            histories, refined_skills = await run_critique_loop(
+                allowed, max_iterations=max_refine_iterations, provider=provider_config
+            )
             registry = update_registry_from_history(registry, histories)
             typer.echo(f"  Refined {len(refined_skills)} skill(s)")
         except Exception as e:
@@ -160,7 +201,11 @@ async def _run_pipeline(
     if start_idx <= 5:
         typer.echo("[6/7] Analyzing coverage...")
         try:
-            coverage_report = assess_coverage(profile, registry)
+            registry = await regenerate_blocked_skills(
+                registry, profile, workspace_root, provider_config
+            )
+            write_registry(registry, adapter, workspace_root)
+            coverage_report = await assess_coverage_with_llm(profile, registry, provider_config)
             typer.echo(f"  Coverage: {coverage_report.coverage_ratio:.0%}, {len(coverage_report.gaps)} gap(s)")
         except Exception as e:
             logger.error("coverage_failed", error=str(e))
@@ -175,7 +220,19 @@ async def _run_pipeline(
             try:
                 from skill_gen.agents.composer_agent import run_composer_agent
 
-                composition = await run_composer_agent(registry, profile)
+                composition = await run_composer_agent(registry, profile, provider=provider_config)
+                for workflow in composition.workflows:
+                    adapter.write_skill(workflow, workspace_root)
+                if composition.workflows:
+                    workflow_registry = build_registry(
+                        composition.workflows,
+                        workspace_root=str(workspace_root),
+                        agent_format=agent_format,
+                        output_root=workspace_root,
+                    )
+                    registry.skills.extend(workflow_registry.skills)
+                    registry.skill_count = len(registry.skills)
+                    write_registry(registry, adapter, workspace_root)
                 typer.echo(f"  Workflows: {len(composition.workflows)}")
             except Exception as e:
                 logger.error("compose_failed", error=str(e))

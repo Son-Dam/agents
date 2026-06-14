@@ -3,6 +3,10 @@ from __future__ import annotations
 from pydantic import BaseModel
 from skill_gen.models.skill import SkillFile
 from skill_gen.models.critique import CritiqueIssue
+from skill_gen.models.provider import ProviderConfig
+from skill_gen.utils.logging import get_logger
+
+logger = get_logger(__name__)
 
 _INSTRUCTIONS = """\
 You are an expert skill file editor. You receive skill files alongside specific critique issues
@@ -28,10 +32,11 @@ async def run_refiner_agent(
     skills: list[SkillFile],
     issues: list[CritiqueIssue],
     model_id: str = "openai/gpt-4o",
+    provider: ProviderConfig | None = None,
 ) -> list[SkillFile]:
     """Apply fixes to skills. Falls back to skills unchanged when MAF unavailable."""
     try:
-        from skill_gen.utils.maf_client import _MAF_AVAILABLE, make_completion_agent
+        from skill_gen.utils.maf_client import _MAF_AVAILABLE, make_completion_agent, run_structured
         if not _MAF_AVAILABLE:
             raise ImportError("MAF not available")
 
@@ -49,6 +54,7 @@ async def run_refiner_agent(
             model_id=model_id,
             name="RefinerAgent",
             instructions=_INSTRUCTIONS,
+            provider=provider,
         )
 
         payload = {
@@ -60,8 +66,7 @@ async def run_refiner_agent(
             + json.dumps(payload, indent=2, default=str)
         )
 
-        response = await agent.run(prompt, options={"response_format": _RefinedOutput})
-        raw: _RefinedOutput = response.value
+        raw = await run_structured(agent, prompt, _RefinedOutput)
 
         # Rebuild SkillFile objects; fall back to original for any invalid output
         refined_by_name: dict[str, SkillFile] = {}
@@ -79,5 +84,7 @@ async def run_refiner_agent(
         result.extend(unaffected)
         return result
 
-    except (ImportError, Exception):
+    except Exception as e:
+        if not isinstance(e, ImportError):
+            logger.warning("refiner_agent_failed", error=str(e))
         return list(skills)

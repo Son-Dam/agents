@@ -2,21 +2,27 @@
 from __future__ import annotations
 from skill_gen.models.skill import SkillFile
 from skill_gen.models.critique import CritiqueReport, CritiqueIssue, RefinementHistory, FieldChange
+from skill_gen.models.provider import ProviderConfig
 
 
-async def _call_critic_agent(skills: list[SkillFile], iteration: int) -> CritiqueReport:
+async def _call_critic_agent(
+    skills: list[SkillFile], iteration: int, provider: ProviderConfig | None = None
+) -> CritiqueReport:
     from skill_gen.agents.critic_agent import run_critic_agent
-    return await run_critic_agent(skills, iteration=iteration)
+    return await run_critic_agent(skills, iteration=iteration, provider=provider)
 
 
-async def _call_refiner_agent(skills: list[SkillFile], issues: list[CritiqueIssue]) -> list[SkillFile]:
+async def _call_refiner_agent(
+    skills: list[SkillFile], issues: list[CritiqueIssue], provider: ProviderConfig | None = None
+) -> list[SkillFile]:
     from skill_gen.agents.refiner_agent import run_refiner_agent
-    return await run_refiner_agent(skills, issues)
+    return await run_refiner_agent(skills, issues, provider=provider)
 
 
 async def run_critique_loop(
     skills: list[SkillFile],
     max_iterations: int = 2,
+    provider: ProviderConfig | None = None,
 ) -> tuple[list[RefinementHistory], list[SkillFile]]:
     """
     Run critique → refine cycle.
@@ -29,7 +35,7 @@ async def run_critique_loop(
     }
 
     for iteration in range(1, max_iterations + 1):
-        report = await _call_critic_agent(current_skills, iteration)
+        report = await _call_critic_agent(current_skills, iteration, provider)
 
         # Check for early exit: all skills clean
         if not report.issues:
@@ -45,7 +51,7 @@ async def run_critique_loop(
         if not skills_to_refine:
             break
 
-        refined = await _call_refiner_agent(skills_to_refine, report.issues)
+        refined = await _call_refiner_agent(skills_to_refine, report.issues, provider)
 
         # Update skills and record history
         refined_by_name = {s.name: s for s in refined}

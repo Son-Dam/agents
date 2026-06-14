@@ -1,5 +1,6 @@
 """skill-gen interview subcommand — gap-filling developer interview."""
 from __future__ import annotations
+import asyncio
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -11,14 +12,38 @@ from skill_gen.utils.logging import get_logger
 logger = get_logger(__name__)
 
 
+def _build_question(gap, provider) -> tuple[str, list[str], str | None]:
+    """Return (question_text, options, default) for a gap.
+
+    Uses the LLM interview agent to craft a targeted question when provider
+    credentials are available; otherwise falls back to the gap's own fields.
+    """
+    from skill_gen.utils.provider_factory import llm_available
+
+    if provider is not None and llm_available(provider):
+        from skill_gen.agents.interview_agent import run_interview_agent
+
+        result = asyncio.run(run_interview_agent(gap, provider=provider))
+        options = result.answer_options or gap.candidates
+        default = result.default_answer or (options[0] if options else "")
+        return result.question_text, options, default
+
+    options = gap.candidates
+    return gap.description, options, (options[0] if options else "")
+
+
 @app.command("interview")
 def interview(
     profile: Path = typer.Argument(..., help="Path to workspace profile JSON."),
     output: Optional[Path] = typer.Option(None, "--output", "-o", help="Output path (defaults to --profile path)."),
     max_questions: int = typer.Option(10, "--max-questions", help="Maximum gaps to ask about."),
     non_interactive: bool = typer.Option(False, "--non-interactive", help="Skip all questions; mark gaps deferred."),
+    provider: str = typer.Option(
+        "github_models", "--provider", help="LLM provider for question generation: github_models|openai|anthropic."
+    ),
 ) -> None:
     """Fill workspace profile gaps via interactive developer interview."""
+    from skill_gen.models.provider import LLMProvider, ProviderConfig
     from skill_gen.models.workspace_profile import WorkspaceProfile, InterviewAnswer
     from skill_gen.core.interview.gap_detector import detect_gaps
     from skill_gen.core.interview.merger import apply_answers
@@ -26,6 +51,12 @@ def interview(
 
     if not profile.exists():
         typer.echo(f"Error: profile {profile} does not exist.", err=True)
+        raise typer.Exit(2)
+
+    try:
+        provider_config = ProviderConfig(provider=LLMProvider(provider))
+    except ValueError:
+        typer.echo(f"Error: unknown provider '{provider}'.", err=True)
         raise typer.Exit(2)
 
     workspace_profile = WorkspaceProfile.model_validate_json(profile.read_text())
@@ -50,13 +81,14 @@ def interview(
     else:
         gaps_to_ask = open_gaps[:max_questions]
         for i, gap in enumerate(gaps_to_ask, 1):
-            typer.echo(f"\n[{i}/{len(gaps_to_ask)}] {gap.description}")
+            question_text, options, default = _build_question(gap, provider_config)
+            typer.echo(f"\n[{i}/{len(gaps_to_ask)}] {question_text}")
             typer.echo(f"  Context: {gap.context}")
-            if gap.candidates:
-                typer.echo(f"  Suggestions: {', '.join(gap.candidates)}")
+            if options:
+                typer.echo(f"  Suggestions: {', '.join(options)}")
 
             try:
-                answer_text = typer.prompt("  Your answer", default=gap.candidates[0] if gap.candidates else "")
+                answer_text = typer.prompt("  Your answer", default=default)
             except (KeyboardInterrupt, EOFError):
                 typer.echo("\nInterrupted — deferring remaining gaps.")
                 break
@@ -64,7 +96,7 @@ def interview(
             answers.append(InterviewAnswer(
                 id=f"answer-{gap.id}",
                 gap_id=gap.id,
-                question=gap.description,
+                question=question_text,
                 answer=answer_text,
                 answered_at=datetime.now(timezone.utc),
             ))

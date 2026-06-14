@@ -1,6 +1,7 @@
 """Skill file generator — maps profile components to SkillFile objects."""
 from __future__ import annotations
 import textwrap
+from skill_gen.models.provider import ProviderConfig
 from skill_gen.models.workspace_profile import (
     WorkspaceProfile, DatabaseComponent, DatabaseType, LogSource,
     CloudProvider, CloudProviderType, ScriptEntry,
@@ -33,6 +34,35 @@ def generate_skills_from_profile(profile: WorkspaceProfile) -> list[SkillFile]:
             skills.append(skill)
 
     return skills
+
+
+async def generate_skills_with_llm(
+    profile: WorkspaceProfile,
+    provider: ProviderConfig | None,
+) -> list[SkillFile]:
+    """Deterministic skills plus LLM-generated supplements (deduped by name).
+
+    Falls back to the deterministic list when no provider credentials are
+    available, so the generate flow stays offline-friendly.
+    """
+    skills = generate_skills_from_profile(profile)
+
+    from skill_gen.utils.provider_factory import llm_available
+
+    if not llm_available(provider):
+        return skills
+
+    from skill_gen.agents.generation_agent import run_generation_agent
+
+    result = await run_generation_agent(profile, provider=provider)
+    existing_names = {s.name for s in skills}
+    for extra in result.skills:
+        if extra.name not in existing_names:
+            skills.append(extra)
+            existing_names.add(extra.name)
+
+    return skills
+
 
 
 def _generate_db_skill(db: DatabaseComponent) -> SkillFile | None:

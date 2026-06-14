@@ -1,8 +1,12 @@
-"""MAF generation agent — LLM-powered skill generation stub."""
+"""MAF generation agent — LLM-powered supplemental skill generation."""
 from __future__ import annotations
 from pydantic import BaseModel
 from skill_gen.models.agent_contracts import GenerationResult
+from skill_gen.models.provider import ProviderConfig
 from skill_gen.models.workspace_profile import WorkspaceProfile
+from skill_gen.utils.logging import get_logger
+
+logger = get_logger(__name__)
 
 _INSTRUCTIONS = """\
 You are an expert DevOps/platform engineer generating workspace skill files.
@@ -44,13 +48,14 @@ class _RawGenerationResult(BaseModel):
 async def run_generation_agent(
     profile: WorkspaceProfile,
     model_id: str = "openai/gpt-4.1",
+    provider: ProviderConfig | None = None,
 ) -> GenerationResult:
     """
     Use LLM to generate skills for the workspace.
     Falls back to empty result when MAF is not available.
     """
     try:
-        from skill_gen.utils.maf_client import _MAF_AVAILABLE, make_completion_agent
+        from skill_gen.utils.maf_client import _MAF_AVAILABLE, make_completion_agent, run_structured
         if not _MAF_AVAILABLE:
             raise ImportError("MAF not available")
 
@@ -60,6 +65,7 @@ async def run_generation_agent(
             model_id=model_id,
             name="GenerationAgent",
             instructions=_INSTRUCTIONS,
+            provider=provider,
         )
 
         profile_json = profile.model_dump_json(indent=2)
@@ -69,8 +75,7 @@ async def run_generation_agent(
             f"WORKSPACE PROFILE:\n{profile_json}"
         )
 
-        response = await agent.run(prompt, options={"response_format": _RawGenerationResult})
-        raw: _RawGenerationResult = response.value
+        raw = await run_structured(agent, prompt, _RawGenerationResult)
 
         # Convert raw output to validated SkillFile objects, skipping any with invalid commands
         valid_skills: list[SkillFile] = []
@@ -100,5 +105,7 @@ async def run_generation_agent(
             generation_notes=raw.generation_notes,
         )
 
-    except (ImportError, Exception):
+    except Exception as e:
+        if not isinstance(e, ImportError):
+            logger.warning("generation_agent_failed", error=str(e))
         return GenerationResult()

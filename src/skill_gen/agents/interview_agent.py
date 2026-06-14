@@ -1,7 +1,11 @@
 """MAF interview agent — generates gap-specific questions."""
 from __future__ import annotations
 from skill_gen.models.agent_contracts import InterviewResult
+from skill_gen.models.provider import ProviderConfig
 from skill_gen.models.workspace_profile import WorkspaceGap
+from skill_gen.utils.logging import get_logger
+
+logger = get_logger(__name__)
 
 _INSTRUCTIONS = """\
 You are a developer workspace assistant resolving configuration gaps.
@@ -19,13 +23,14 @@ Return structured JSON matching the InterviewResult schema."""
 async def run_interview_agent(
     gap: WorkspaceGap,
     model_id: str = "openai/gpt-4o-mini",
+    provider: ProviderConfig | None = None,
 ) -> InterviewResult:
     """
     Generate a targeted question for a workspace gap.
     Falls back to a formatted question from gap fields when MAF is unavailable.
     """
     try:
-        from skill_gen.utils.maf_client import _MAF_AVAILABLE, make_completion_agent
+        from skill_gen.utils.maf_client import _MAF_AVAILABLE, make_completion_agent, run_structured
         if not _MAF_AVAILABLE:
             raise ImportError("MAF not available")
 
@@ -33,6 +38,7 @@ async def run_interview_agent(
             model_id=model_id,
             name="InterviewAgent",
             instructions=_INSTRUCTIONS,
+            provider=provider,
         )
 
         candidates_str = ", ".join(gap.candidates) if gap.candidates else "none provided"
@@ -45,10 +51,11 @@ async def run_interview_agent(
             f"candidates: [{candidates_str}]"
         )
 
-        response = await agent.run(prompt, options={"response_format": InterviewResult})
-        return response.value
+        return await run_structured(agent, prompt, InterviewResult)
 
-    except (ImportError, Exception):
+    except Exception as e:
+        if not isinstance(e, ImportError):
+            logger.warning("interview_agent_failed", error=str(e))
         candidates = gap.candidates or []
         return InterviewResult(
             gap_id=gap.id,

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timezone
 from pathlib import Path
+from skill_gen.models.provider import ProviderConfig
 from skill_gen.models.workspace_profile import (
     WorkspaceProfile, TechStack, InvestigationStatus,
     DatabaseComponent, LogSource, CloudProvider, ScriptEntry,
@@ -15,8 +16,13 @@ from skill_gen.core.investigation.parsers import (
 async def analyze_workspace(
     workspace_root: Path,
     timeout_seconds: int = 60,
+    provider: ProviderConfig | None = None,
 ) -> WorkspaceProfile:
-    """Run all parsers concurrently and assemble a WorkspaceProfile."""
+    """Run all parsers concurrently and assemble a WorkspaceProfile.
+
+    When ``provider`` is supplied and credentials are available, the LLM
+    investigation agent supplements the deterministic profile (best-effort).
+    """
     now = datetime.now(timezone.utc)
 
     try:
@@ -35,7 +41,45 @@ async def analyze_workspace(
             notes=["Investigation timed out — partial results only"],
         )
 
+    profile = await enrich_profile_with_llm(profile, provider)
     return profile
+
+
+async def enrich_profile_with_llm(
+    profile: WorkspaceProfile,
+    provider: ProviderConfig | None,
+) -> WorkspaceProfile:
+    """Supplement the deterministic profile with LLM-inferred insights.
+
+    No-op (returns the profile unchanged) when no provider credentials are
+    available, so the deterministic path stays offline-friendly.
+    """
+    from skill_gen.utils.provider_factory import llm_available
+
+    if not llm_available(provider):
+        return profile
+
+    from skill_gen.agents.investigation_agent import run_investigation_agent
+
+    result = await run_investigation_agent(profile, provider=provider)
+
+    # Fill in script purposes the parsers could not infer.
+    if result.inferred_script_purposes:
+        for script in profile.existing_scripts:
+            if not script.purpose and script.id in result.inferred_script_purposes:
+                script.purpose = result.inferred_script_purposes[script.id]
+
+    # Record architectural observations + service boundaries as profile notes.
+    for note in result.tech_stack_notes:
+        if note not in profile.notes:
+            profile.notes.append(note)
+    for boundary in result.inferred_service_boundaries:
+        marker = f"inferred service boundary: {boundary}"
+        if marker not in profile.notes:
+            profile.notes.append(marker)
+
+    return profile
+
 
 
 async def _run_analysis(workspace_root: Path) -> WorkspaceProfile:

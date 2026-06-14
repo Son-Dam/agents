@@ -1,9 +1,88 @@
 """Coverage assessor — deterministic gap detection + FR-039 ERROR-blocked re-generation."""
 from __future__ import annotations
 from datetime import datetime, timezone
+from pathlib import Path
+from skill_gen.models.provider import ProviderConfig
 from skill_gen.models.workspace_profile import WorkspaceProfile
 from skill_gen.models.registry import SkillRegistry
 from skill_gen.models.coverage import CoverageReport, CoverageGap, CoverageGapPriority
+
+
+async def regenerate_blocked_skills(
+    registry: SkillRegistry,
+    profile: WorkspaceProfile,
+    workspace_root: Path,
+    provider: ProviderConfig | None = None,
+) -> SkillRegistry:
+    """FR-039: re-attempt generation once for ERROR-blocked skills.
+
+    For each registry entry marked ``validation_status == "ERROR"``, the skill
+    is re-generated and re-validated a single time. If it still fails with an
+    ERROR, the entry is marked ``generation_status = "FAILED"`` (no further
+    retry). If it now passes, the entry's status is upgraded to ``"PASS"``.
+    Returns a new registry (does not mutate the input).
+    """
+    blocked = [e for e in registry.skills if e.validation_status == "ERROR"]
+    if not blocked:
+        return registry
+
+    from skill_gen.core.generation.generator import generate_skills_with_llm
+    from skill_gen.core.validation.gate import partition_by_gate
+    from skill_gen.core.validation.static_validator import validate_skills
+
+    regenerated = {s.name: s for s in await generate_skills_with_llm(profile, provider)}
+
+    updated = registry.model_copy(deep=True)
+    for entry in updated.skills:
+        if entry.validation_status != "ERROR":
+            continue
+        skill = regenerated.get(entry.name)
+        if skill is None:
+            # Nothing to regenerate from — the capability cannot be recovered.
+            entry.generation_status = "FAILED"
+            continue
+        result = await validate_skills([skill], profile=profile, workspace_root=workspace_root)
+        _, still_blocked = partition_by_gate([skill], result)
+        if still_blocked:
+            entry.generation_status = "FAILED"
+        else:
+            entry.validation_status = "PASS"
+            entry.validation_warnings = []
+
+    return updated
+
+
+async def assess_coverage_with_llm(
+    profile: WorkspaceProfile,
+    registry: SkillRegistry,
+    provider: ProviderConfig | None,
+) -> CoverageReport:
+    """Deterministic coverage plus LLM-inferred gaps (deduped).
+
+    Falls back to the deterministic report when no provider credentials are
+    available, keeping the coverage flow offline-friendly.
+    """
+    report = assess_coverage(profile, registry)
+
+    from skill_gen.utils.provider_factory import llm_available
+
+    if not llm_available(provider):
+        return report
+
+    from skill_gen.agents.coverage_agent import run_coverage_agent
+
+    llm_report = await run_coverage_agent(profile, registry, provider=provider)
+    if llm_report is None:
+        return report
+
+    known = {(g.suggested_skill_name or g.description).lower() for g in report.gaps}
+    for gap in llm_report.gaps:
+        key = (gap.suggested_skill_name or gap.description).lower()
+        if key not in known:
+            report.gaps.append(gap)
+            known.add(key)
+
+    return report
 
 
 def assess_coverage(

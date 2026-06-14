@@ -64,6 +64,22 @@ class TestPathRule:
         path_errors = [i for i in issues if i.issue_type == ValidationIssueType.PATH_NOT_FOUND]
         assert len(path_errors) == 0
 
+    def test_pass_on_var_log_paths(self, tmp_path):
+        """F1: /var/log/... paths should not be flagged as false positives."""
+        from skill_gen.core.validation.rules.path_rule import check_paths
+        skill = _make_skill(commands=["grep ERROR /var/log/app.log | tail -50"])
+        issues = check_paths(skill, workspace_root=tmp_path)
+        path_errors = [i for i in issues if i.issue_type == ValidationIssueType.PATH_NOT_FOUND]
+        assert len(path_errors) == 0
+
+    def test_pass_on_tmp_paths(self, tmp_path):
+        """F1: /tmp/... paths should not be flagged as false positives."""
+        from skill_gen.core.validation.rules.path_rule import check_paths
+        skill = _make_skill(commands=["cat /tmp/build.log"])
+        issues = check_paths(skill, workspace_root=tmp_path)
+        path_errors = [i for i in issues if i.issue_type == ValidationIssueType.PATH_NOT_FOUND]
+        assert len(path_errors) == 0
+
 
 # --------------- regex_rule tests (T055) ---------------
 

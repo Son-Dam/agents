@@ -112,6 +112,7 @@ class WorkspaceGap(BaseModel):
     description: str
     context: str
     candidates: list[str] = []
+    target_id: str | None = None
     resolved: bool = False
     deferred: bool = False
     resolved_by: str | None = None

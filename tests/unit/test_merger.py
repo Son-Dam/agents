@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from skill_gen.core.interview.merger import apply_answers
 from skill_gen.models.workspace_profile import (
     WorkspaceProfile, TechStack, WorkspaceGap, InterviewAnswer, GapCategory,
-    InvestigationStatus,
+    InvestigationStatus, DatabaseComponent, DatabaseType, LogSource,
 )
 
 
@@ -18,12 +18,15 @@ def _make_profile_with_gaps() -> WorkspaceProfile:
         workspace_root="/tmp/test",
         tech_stack=TechStack(detection_confidence=0.9),
         investigation_status=InvestigationStatus.COMPLETE,
+        log_sources=[LogSource(id="log-1", log_type="file", file_paths=[])],
+        databases=[DatabaseComponent(id="db-1", db_type=DatabaseType.POSTGRESQL)],
         gaps=[
             WorkspaceGap(id="gap-1", category=GapCategory.LOG_PATH_AMBIGUOUS,
                          description="Log path unclear", context="empty LOG_FILE",
-                         candidates=["/var/log/app.log"]),
+                         candidates=["/var/log/app.log"], target_id="log-1"),
             WorkspaceGap(id="gap-2", category=GapCategory.DB_CONNECTION_MISSING,
-                         description="DB connection missing", context="no conn env var"),
+                         description="DB connection missing", context="no conn env var",
+                         target_id="db-1"),
         ]
     )
 
@@ -42,11 +45,47 @@ def test_apply_answers_marks_gap_resolved():
 def test_apply_answers_sets_applied_to_profile():
     profile = _make_profile_with_gaps()
     answers = [
-        InterviewAnswer(id="a1", gap_id="gap-1", question="?", answer="yes", answered_at=_now())
+        InterviewAnswer(id="a1", gap_id="gap-1", question="?", answer="/var/log/app.log",
+                        answered_at=_now())
     ]
     updated = apply_answers(profile, answers)
     answer = next(a for a in updated.interview_answers if a.id == "a1")
     assert answer.applied_to_profile is True
+
+
+def test_log_path_answer_written_to_profile():
+    """The answer value is actually written into log_source.file_paths (C2)."""
+    profile = _make_profile_with_gaps()
+    answers = [
+        InterviewAnswer(id="a1", gap_id="gap-1", question="?", answer="/var/log/myapp.log",
+                        answered_at=_now())
+    ]
+    updated = apply_answers(profile, answers)
+    log = next(l for l in updated.log_sources if l.id == "log-1")
+    assert "/var/log/myapp.log" in log.file_paths
+
+
+def test_db_connection_answer_written_to_profile():
+    """The answer value is actually written into database.connection_env_var (C2)."""
+    profile = _make_profile_with_gaps()
+    answers = [
+        InterviewAnswer(id="a2", gap_id="gap-2", question="?", answer="DATABASE_URL",
+                        answered_at=_now())
+    ]
+    updated = apply_answers(profile, answers)
+    db = next(d for d in updated.databases if d.id == "db-1")
+    assert db.connection_env_var == "DATABASE_URL"
+
+
+def test_apply_does_not_mutate_input_profile():
+    """apply_answers returns a new profile; the original is unchanged (C2)."""
+    profile = _make_profile_with_gaps()
+    answers = [
+        InterviewAnswer(id="a2", gap_id="gap-2", question="?", answer="DATABASE_URL",
+                        answered_at=_now())
+    ]
+    apply_answers(profile, answers)
+    assert profile.databases[0].connection_env_var is None
 
 
 def test_unanswered_gaps_remain_unresolved():
