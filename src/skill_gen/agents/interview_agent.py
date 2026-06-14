@@ -3,6 +3,18 @@ from __future__ import annotations
 from skill_gen.models.agent_contracts import InterviewResult
 from skill_gen.models.workspace_profile import WorkspaceGap
 
+_INSTRUCTIONS = """\
+You are a developer workspace assistant resolving configuration gaps.
+Given a workspace gap, generate a clear and specific interview question for the developer.
+
+Rules:
+- The question_text must directly reference gap.context so the developer knows which file/component is unclear.
+- answer_options should be concrete, realistic values (not abstract categories).
+- default_answer must be one of the answer_options values, or null if no good default exists.
+- skip_if_answered should list gap IDs that this answer would also resolve, if any.
+
+Return structured JSON matching the InterviewResult schema."""
+
 
 async def run_interview_agent(
     gap: WorkspaceGap,
@@ -10,14 +22,33 @@ async def run_interview_agent(
 ) -> InterviewResult:
     """
     Generate a targeted question for a workspace gap.
-    Stub: returns a formatted question from gap.context when MAF is unavailable.
+    Falls back to a formatted question from gap fields when MAF is unavailable.
     """
     try:
-        from skill_gen.utils.maf_client import _MAF_AVAILABLE
+        from skill_gen.utils.maf_client import _MAF_AVAILABLE, make_completion_agent
         if not _MAF_AVAILABLE:
             raise ImportError("MAF not available")
-        raise NotImplementedError("MAF agent call not yet wired")
-    except (ImportError, NotImplementedError):
+
+        agent = make_completion_agent(
+            model_id=model_id,
+            name="InterviewAgent",
+            instructions=_INSTRUCTIONS,
+        )
+
+        candidates_str = ", ".join(gap.candidates) if gap.candidates else "none provided"
+        prompt = (
+            f"Generate an interview question for the following workspace gap:\n\n"
+            f"gap_id: {gap.id}\n"
+            f"category: {gap.category.value}\n"
+            f"description: {gap.description}\n"
+            f"context: {gap.context}\n"
+            f"candidates: [{candidates_str}]"
+        )
+
+        response = await agent.run(prompt, options={"response_format": InterviewResult})
+        return response.value
+
+    except (ImportError, Exception):
         candidates = gap.candidates or []
         return InterviewResult(
             gap_id=gap.id,
