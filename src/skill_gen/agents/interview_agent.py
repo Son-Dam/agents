@@ -1,5 +1,6 @@
 """MAF interview agent — generates gap-specific questions."""
 from __future__ import annotations
+from skill_gen.agents.prompts import INTERVIEW_INSTRUCTIONS, INTERVIEW_PROMPT_VERSION
 from skill_gen.models.agent_contracts import InterviewResult
 from skill_gen.models.provider import ProviderConfig
 from skill_gen.models.workspace_profile import WorkspaceGap
@@ -7,22 +8,13 @@ from skill_gen.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
-_INSTRUCTIONS = """\
-You are a developer workspace assistant resolving configuration gaps.
-Given a workspace gap, generate a clear and specific interview question for the developer.
-
-Rules:
-- The question_text must directly reference gap.context so the developer knows which file/component is unclear.
-- answer_options should be concrete, realistic values (not abstract categories).
-- default_answer must be one of the answer_options values, or null if no good default exists.
-- skip_if_answered should list gap IDs that this answer would also resolve, if any.
-
-Return structured JSON matching the InterviewResult schema."""
+_AGENT_NAME = "InterviewAgent"
+_FALLBACK_MODEL = "openai/gpt-4o-mini"
 
 
 async def run_interview_agent(
     gap: WorkspaceGap,
-    model_id: str = "openai/gpt-4o-mini",
+    model_id: str = "",
     provider: ProviderConfig | None = None,
 ) -> InterviewResult:
     """
@@ -34,11 +26,15 @@ async def run_interview_agent(
         if not _MAF_AVAILABLE:
             raise ImportError("MAF not available")
 
+        _prov = provider or ProviderConfig()
+        effective_model = model_id or _prov.resolve_model("interview", _FALLBACK_MODEL)
+
         agent = make_completion_agent(
-            model_id=model_id,
-            name="InterviewAgent",
-            instructions=_INSTRUCTIONS,
-            provider=provider,
+            model_id=effective_model,
+            name=_AGENT_NAME,
+            instructions=INTERVIEW_INSTRUCTIONS,
+            provider=_prov,
+            prompt_version=INTERVIEW_PROMPT_VERSION,
         )
 
         candidates_str = ", ".join(gap.candidates) if gap.candidates else "none provided"
@@ -51,7 +47,12 @@ async def run_interview_agent(
             f"candidates: [{candidates_str}]"
         )
 
-        return await run_structured(agent, prompt, InterviewResult)
+        return await run_structured(
+            agent, prompt, InterviewResult,
+            agent_name=_AGENT_NAME,
+            model_id=effective_model,
+            prompt_version=INTERVIEW_PROMPT_VERSION,
+        )
 
     except Exception as e:
         if not isinstance(e, ImportError):
@@ -66,3 +67,4 @@ async def run_interview_agent(
             answer_options=candidates,
             default_answer=candidates[0] if candidates else None,
         )
+

@@ -1,5 +1,6 @@
 """MAF investigation agent — LLM supplement to deterministic parsers."""
 from __future__ import annotations
+from skill_gen.agents.prompts import INVESTIGATION_INSTRUCTIONS, INVESTIGATION_PROMPT_VERSION
 from skill_gen.models.agent_contracts import InvestigationResult
 from skill_gen.models.provider import ProviderConfig
 from skill_gen.models.workspace_profile import WorkspaceProfile
@@ -7,22 +8,13 @@ from skill_gen.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
-_INSTRUCTIONS = """\
-You are an expert software architect performing static analysis of a workspace profile.
-Your job is to infer insights that deterministic file-scanning tools may have missed.
-
-Return structured JSON with:
-- inferred_service_boundaries: list of service boundary names you can deduce from the data
-- inferred_script_purposes: map of script id → one-sentence purpose description
-- tech_stack_notes: list of architectural observations (e.g. microservices, monorepo, event-driven)
-- confidence_overrides: map of component id → adjusted confidence float (0.0-1.0)
-
-Be concise and evidence-based. Only report inferences supported by the data provided."""
+_AGENT_NAME = "InvestigationAgent"
+_FALLBACK_MODEL = "openai/gpt-4o-mini"
 
 
 async def run_investigation_agent(
     profile: WorkspaceProfile,
-    model_id: str = "openai/gpt-4o-mini",
+    model_id: str = "",
     provider: ProviderConfig | None = None,
 ) -> InvestigationResult:
     """
@@ -34,11 +26,15 @@ async def run_investigation_agent(
         if not _MAF_AVAILABLE:
             raise ImportError("MAF not available")
 
+        _prov = provider or ProviderConfig()
+        effective_model = model_id or _prov.resolve_model("investigation", _FALLBACK_MODEL)
+
         agent = make_completion_agent(
-            model_id=model_id,
-            name="InvestigationAgent",
-            instructions=_INSTRUCTIONS,
-            provider=provider,
+            model_id=effective_model,
+            name=_AGENT_NAME,
+            instructions=INVESTIGATION_INSTRUCTIONS,
+            provider=_prov,
+            prompt_version=INVESTIGATION_PROMPT_VERSION,
         )
 
         profile_summary = profile.model_dump_json(indent=2)
@@ -48,9 +44,15 @@ async def run_investigation_agent(
             f"WORKSPACE PROFILE:\n{profile_summary}"
         )
 
-        return await run_structured(agent, prompt, InvestigationResult)
+        return await run_structured(
+            agent, prompt, InvestigationResult,
+            agent_name=_AGENT_NAME,
+            model_id=effective_model,
+            prompt_version=INVESTIGATION_PROMPT_VERSION,
+        )
 
     except Exception as e:
         if not isinstance(e, ImportError):
             logger.warning("investigation_agent_failed", error=str(e))
         return InvestigationResult()
+

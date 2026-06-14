@@ -18,11 +18,20 @@ def coverage(
     auto_generate: bool = typer.Option(False, "--auto-generate", help="Auto-generate skills for HIGH gaps."),
     output: Optional[Path] = typer.Option(None, "--output", "-o", help="Write coverage report JSON."),
     provider: str = typer.Option(
-        "github_models", "--provider", help="LLM provider: github_models|openai|anthropic."
+        "github_models", "--provider", help="LLM provider: github_models|openai|anthropic|github_copilot."
+    ),
+    provider_base_url: Optional[str] = typer.Option(
+        None, "--provider-base-url", help="Override the provider's base URL."
+    ),
+    config: Optional[Path] = typer.Option(
+        None, "--config", help="Path to .skill-gen.yaml config file."
+    ),
+    model: Optional[str] = typer.Option(
+        None, "--model", help="Model override for the coverage agent."
     ),
 ) -> None:
     """Analyze coverage of workspace capabilities by generated skills."""
-    asyncio.run(_coverage_async(profile, skills_dir, auto_generate, output, provider))
+    asyncio.run(_coverage_async(profile, skills_dir, auto_generate, output, provider, provider_base_url, config, model))
 
 
 async def _coverage_async(
@@ -31,11 +40,14 @@ async def _coverage_async(
     auto_generate: bool,
     output: Optional[Path],
     provider: str,
+    provider_base_url: Optional[str] = None,
+    config: Optional[Path] = None,
+    model: Optional[str] = None,
 ) -> None:
-    from skill_gen.models.provider import LLMProvider, ProviderConfig
     from skill_gen.models.workspace_profile import WorkspaceProfile
     from skill_gen.models.registry import SkillRegistry, AgentFormat
     from skill_gen.core.coverage.assessor import assess_coverage_with_llm
+    from skill_gen.utils.config import resolve_provider_config
     from skill_gen.utils.serialization import write_json
     from datetime import datetime, timezone
 
@@ -43,11 +55,12 @@ async def _coverage_async(
         typer.echo(f"Error: profile {profile} does not exist.", err=True)
         raise typer.Exit(2)
 
-    try:
-        provider_config = ProviderConfig(provider=LLMProvider(provider))
-    except ValueError:
-        typer.echo(f"Error: unknown provider '{provider}'.", err=True)
-        raise typer.Exit(2)
+    provider_config = resolve_provider_config(
+        provider_arg=provider,
+        base_url_arg=provider_base_url,
+        config_path=config,
+        model_arg=model,
+    )
 
     workspace_profile = WorkspaceProfile.model_validate_json(profile.read_text())
 
@@ -87,7 +100,6 @@ async def _coverage_async(
 
 async def _auto_generate_high_gaps(report, profile, registry, skills_dir, provider_config):
     """Generate skills for HIGH-priority gaps and update the registry in-place."""
-    from skill_gen.core.generation.generator import generate_skills_with_llm
     from skill_gen.core.generation.adapters.vscode import VSCodeAdapter
     from skill_gen.core.generation.registry import build_registry, write_registry
     from skill_gen.utils.provider_factory import llm_available

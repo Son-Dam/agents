@@ -30,6 +30,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+copilot = ["agent-framework-github-copilot==1.0.0rc1"]
 test = [
     "pytest>=8",
     "pytest-asyncio>=0.23",

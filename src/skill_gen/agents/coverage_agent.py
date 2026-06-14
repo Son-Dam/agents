@@ -1,5 +1,6 @@
 """MAF coverage agent — LLM-inferred coverage gap analysis."""
 from __future__ import annotations
+from skill_gen.agents.prompts import COVERAGE_INSTRUCTIONS, COVERAGE_PROMPT_VERSION
 from skill_gen.models.coverage import CoverageReport
 from skill_gen.models.workspace_profile import WorkspaceProfile
 from skill_gen.models.registry import SkillRegistry
@@ -8,32 +9,14 @@ from skill_gen.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
-_INSTRUCTIONS = """\
-You are a developer experience engineer assessing skill coverage for a workspace.
-You receive a workspace profile (what exists) and a skill registry (what has been generated).
-
-Identify coverage gaps the deterministic assessor may have missed — for example:
-- Implicit workflows that span multiple services
-- Environment-specific operational tasks (local vs CI vs production)
-- Developer convenience scripts not captured by file parsers
-- Observability patterns (health checks, metrics queries) not explicitly scripted
-
-For each gap found, provide:
-- id: unique string (e.g. "cov-gap-llm-001")
-- description: one sentence describing what capability is missing
-- priority: "high" | "medium" | "low"
-- evidence: list of strings explaining why this gap exists
-- suggested_skill_name: kebab-case name for the skill that would fill the gap
-- auto_generated: true if you're generating a draft skill, false otherwise
-
-Also provide summary statistics matching the profile.
-Return structured JSON matching the CoverageReport schema."""
+_AGENT_NAME = "CoverageAgent"
+_FALLBACK_MODEL = "openai/gpt-4.1-nano"
 
 
 async def run_coverage_agent(
     profile: WorkspaceProfile,
     registry: SkillRegistry,
-    model_id: str = "openai/gpt-4.1-nano",
+    model_id: str = "",
     provider: ProviderConfig | None = None,
 ) -> CoverageReport | None:
     """Supplement deterministic coverage with LLM-inferred patterns. Returns None on failure."""
@@ -44,11 +27,15 @@ async def run_coverage_agent(
 
         import json
 
+        _prov = provider or ProviderConfig()
+        effective_model = model_id or _prov.resolve_model("coverage", _FALLBACK_MODEL)
+
         agent = make_completion_agent(
-            model_id=model_id,
-            name="CoverageAgent",
-            instructions=_INSTRUCTIONS,
-            provider=provider,
+            model_id=effective_model,
+            name=_AGENT_NAME,
+            instructions=COVERAGE_INSTRUCTIONS,
+            provider=_prov,
+            prompt_version=COVERAGE_PROMPT_VERSION,
         )
 
         payload = {
@@ -60,7 +47,12 @@ async def run_coverage_agent(
             + json.dumps(payload, indent=2, default=str)
         )
 
-        return await run_structured(agent, prompt, CoverageReport)
+        return await run_structured(
+            agent, prompt, CoverageReport,
+            agent_name=_AGENT_NAME,
+            model_id=effective_model,
+            prompt_version=COVERAGE_PROMPT_VERSION,
+        )
 
     except Exception as e:
         if not isinstance(e, ImportError):

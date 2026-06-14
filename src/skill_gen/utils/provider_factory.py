@@ -12,18 +12,36 @@ except ImportError:
     _AsyncOpenAI = None  # type: ignore[assignment,misc]
     _MAF_AVAILABLE = False
 
+# Native Copilot SDK — optional extra `copilot`. Loaded lazily in create_copilot_agent().
+_COPILOT_SDK_AVAILABLE: bool | None = None  # None = not yet checked
+
+
+def _check_copilot_sdk() -> bool:
+    global _COPILOT_SDK_AVAILABLE
+    if _COPILOT_SDK_AVAILABLE is None:
+        try:
+            import agent_framework.github  # noqa: F401
+            _COPILOT_SDK_AVAILABLE = True
+        except ImportError:
+            _COPILOT_SDK_AVAILABLE = False
+    return bool(_COPILOT_SDK_AVAILABLE)
+
 
 def llm_available(config: ProviderConfig | None = None) -> bool:
     """Return True when LLM enrichment can be attempted.
 
-    Requires both the MAF client library and a non-empty API key for the
-    configured provider. Used to gate optional LLM enrichment so the
-    deterministic path stays silent (no warnings) when no credentials exist.
+    For ``github_copilot`` provider this checks that the native Copilot SDK
+    is installed (auth state is managed by the SDK itself, not an env var).
+    For all other providers it requires a non-empty API key env var.
     """
-    if not _MAF_AVAILABLE:
-        return False
     if config is None:
         config = ProviderConfig()
+
+    if config.provider == LLMProvider.GITHUB_COPILOT:
+        return _check_copilot_sdk()
+
+    if not _MAF_AVAILABLE:
+        return False
     return bool(os.environ.get(config.api_key_env or "", ""))
 
 
@@ -34,9 +52,18 @@ def create_provider(config: ProviderConfig | None = None, model: str | None = No
     ``timeout`` or ``max_retries``; those are applied at the HTTP layer via an
     ``AsyncOpenAI`` instance so the values from ``ProviderConfig`` are honored.
     The model is set on the client (``as_agent`` does not accept a model).
+
+    For the ``github_copilot`` provider this function raises ``TypeError`` —
+    callers should use :func:`create_copilot_agent` directly.
     """
     if config is None:
         config = ProviderConfig()
+
+    if config.provider == LLMProvider.GITHUB_COPILOT:
+        raise TypeError(
+            "Use create_copilot_agent() for the 'github_copilot' provider; "
+            "create_provider() creates an OpenAI-compatible HTTP client."
+        )
 
     if not _MAF_AVAILABLE:
         raise RuntimeError(
@@ -71,4 +98,37 @@ def create_provider(config: ProviderConfig | None = None, model: str | None = No
     return _OpenAIChatCompletionClient(  # type: ignore[misc]
         model=model or config.default_model or "",
         async_client=async_client,
+    )
+
+
+def create_copilot_agent(
+    name: str,
+    instructions: str,
+    model_id: str | None = None,
+):  # type: ignore[return]
+    """Create a native GitHub Copilot MAF agent.
+
+    Requires the ``copilot`` optional extra:
+      ``pip install workspace-skill-gen[copilot]``
+    or:
+      ``uv add agent-framework-github-copilot``
+
+    The *model_id* is passed directly to the SDK. Pass ``"auto"`` (or omit) to
+    let Copilot select the best available model. Copilot will raise if the
+    requested model is unavailable for your plan/policy.
+    """
+    if not _check_copilot_sdk():
+        raise RuntimeError(
+            "The 'github_copilot' provider requires the native Copilot SDK. "
+            "Install it with: uv add agent-framework-github-copilot  "
+            "(or pip install workspace-skill-gen[copilot])"
+        )
+
+    from agent_framework.github import GitHubCopilotAgent  # type: ignore[import]
+
+    effective_model: str = model_id or os.environ.get("COPILOT_MODEL", "auto")
+    return GitHubCopilotAgent(  # type: ignore[return-value]
+        name=name,
+        instructions=instructions,
+        model=effective_model,
     )

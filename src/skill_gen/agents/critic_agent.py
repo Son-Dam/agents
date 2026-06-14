@@ -1,5 +1,6 @@
 """MAF critic agent — adversarial review of generated skill files."""
 from __future__ import annotations
+from skill_gen.agents.prompts import CRITIC_INSTRUCTIONS, CRITIC_PROMPT_VERSION
 from skill_gen.models.skill import SkillFile
 from skill_gen.models.critique import CritiqueReport
 from skill_gen.models.provider import ProviderConfig
@@ -7,28 +8,14 @@ from skill_gen.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
-_INSTRUCTIONS = """\
-You are an adversarial code reviewer auditing AI-generated workspace skill files.
-Your job is to find quality issues that would make skills hard to use or incorrect.
-
-For each skill, check:
-- description_vague: Is the description specific enough to understand when to use this skill?
-- trigger_overlap: Do the triggers overlap ambiguously with other skills in the set?
-- command_not_idiomatic: Are the commands correct for the detected tool/tech?
-- metadata_incomplete: Are required fields missing or incomplete?
-- skill_too_broad: Does the skill try to do too many unrelated things?
-
-For each issue found, provide a specific suggested_fix.
-severity levels: "must_fix" (incorrect/unusable), "should_fix" (poor quality), "consider" (minor improvement).
-
-List clean skill names in clean_skills only if they have zero issues.
-Return structured JSON matching the CritiqueReport schema."""
+_AGENT_NAME = "CriticAgent"
+_FALLBACK_MODEL = "openai/o4-mini"
 
 
 async def run_critic_agent(
     skills: list[SkillFile],
     iteration: int = 1,
-    model_id: str = "openai/o4-mini",
+    model_id: str = "",
     provider: ProviderConfig | None = None,
 ) -> CritiqueReport:
     """Review skills for quality issues. Falls back to clean report when MAF unavailable."""
@@ -39,11 +26,15 @@ async def run_critic_agent(
 
         import json
 
+        _prov = provider or ProviderConfig()
+        effective_model = model_id or _prov.resolve_model("critic", _FALLBACK_MODEL)
+
         agent = make_completion_agent(
-            model_id=model_id,
-            name="CriticAgent",
-            instructions=_INSTRUCTIONS,
-            provider=provider,
+            model_id=effective_model,
+            name=_AGENT_NAME,
+            instructions=CRITIC_INSTRUCTIONS,
+            provider=_prov,
+            prompt_version=CRITIC_PROMPT_VERSION,
         )
 
         skills_json = json.dumps(
@@ -56,7 +47,12 @@ async def run_critic_agent(
             f"and identify any quality issues:\n\n{skills_json}"
         )
 
-        result = await run_structured(agent, prompt, CritiqueReport)
+        result = await run_structured(
+            agent, prompt, CritiqueReport,
+            agent_name=_AGENT_NAME,
+            model_id=effective_model,
+            prompt_version=CRITIC_PROMPT_VERSION,
+        )
         # Enforce correct iteration number
         return result.model_copy(update={"iteration": iteration, "skills_reviewed": len(skills)})
 

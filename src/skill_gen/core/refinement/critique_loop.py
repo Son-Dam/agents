@@ -1,8 +1,35 @@
 """Critique-refine loop — max 2 iterations, early exit when all skills clean."""
 from __future__ import annotations
+import json
 from skill_gen.models.skill import SkillFile
 from skill_gen.models.critique import CritiqueReport, CritiqueIssue, RefinementHistory, FieldChange
 from skill_gen.models.provider import ProviderConfig
+
+# Fields compared for change tracking; use JSON serialisation for list fields.
+_DIFFABLE_FIELDS = ("description", "triggers", "commands", "body", "inputs", "outputs")
+
+
+def _serialize_field(value: object) -> str:
+    """Return a stable string representation suitable for change comparison."""
+    if isinstance(value, (list, dict)):
+        return json.dumps(value, default=str, sort_keys=True)
+    return str(value) if value is not None else ""
+
+
+def _diff_skills(old: SkillFile, new: SkillFile, motivated_by: str) -> list[FieldChange]:
+    """Return FieldChange entries for every field that changed between old and new."""
+    changes: list[FieldChange] = []
+    for field_name in _DIFFABLE_FIELDS:
+        old_val = _serialize_field(getattr(old, field_name, None))
+        new_val = _serialize_field(getattr(new, field_name, None))
+        if old_val != new_val:
+            changes.append(FieldChange(
+                field=field_name,
+                original=old_val,
+                refined=new_val,
+                motivated_by=motivated_by,
+            ))
+    return changes
 
 
 async def _call_critic_agent(
@@ -61,14 +88,12 @@ async def run_critique_loop(
                 new_skill = refined_by_name[skill.name]
                 h = histories[skill.name]
                 h.total_iterations = iteration
-                # Record any description change
-                if new_skill.description != skill.description:
-                    h.changes.append(FieldChange(
-                        field="description",
-                        original=skill.description,
-                        refined=new_skill.description,
-                        motivated_by=issues_by_skill[skill.name][0].issue_type.value,
-                    ))
+
+                # Diff all key fields (not just description)
+                motivated_by = issues_by_skill[skill.name][0].issue_type.value
+                field_changes = _diff_skills(skill, new_skill, motivated_by)
+                h.changes.extend(field_changes)
+
                 new_skills.append(new_skill)
             else:
                 new_skills.append(skill)
@@ -80,3 +105,4 @@ async def run_critique_loop(
                 histories[skill_name].remaining_issues = issues
 
     return list(histories.values()), current_skills
+

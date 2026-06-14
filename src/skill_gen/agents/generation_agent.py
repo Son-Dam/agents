@@ -1,6 +1,7 @@
 """MAF generation agent — LLM-powered supplemental skill generation."""
 from __future__ import annotations
 from pydantic import BaseModel
+from skill_gen.agents.prompts import GENERATION_INSTRUCTIONS, GENERATION_PROMPT_VERSION
 from skill_gen.models.agent_contracts import GenerationResult
 from skill_gen.models.provider import ProviderConfig
 from skill_gen.models.workspace_profile import WorkspaceProfile
@@ -8,21 +9,9 @@ from skill_gen.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
-_INSTRUCTIONS = """\
-You are an expert DevOps/platform engineer generating workspace skill files.
-Analyze the workspace profile and generate SkillFile entries for capabilities the deterministic
-rules may have missed (e.g. unusual toolchains, project-specific scripts, monorepo patterns).
+_AGENT_NAME = "GenerationAgent"
+_FALLBACK_MODEL = "openai/gpt-4.1"
 
-CRITICAL RULES:
-1. commands must use POSIX-style shell variable syntax (e.g. $DATABASE_URL, $REDIS_URL).
-   NEVER use template placeholders with double curly braces.
-2. Each skill must have at least one concrete, runnable command.
-3. skill_type must be one of: log_extraction | db_query | cloud_log | script_wrapper | workflow
-4. body must contain a short markdown description and at least one fenced code block.
-5. Only generate skills for capabilities clearly evidenced in the profile — no speculation.
-
-Return structured JSON matching the GenerationResult schema.
-If no additional skills are warranted, return an empty skills list with a note."""
 
 # Intermediate model without the commands validator — lets us parse safely
 class _RawSkillInput(BaseModel):
@@ -47,7 +36,7 @@ class _RawGenerationResult(BaseModel):
 
 async def run_generation_agent(
     profile: WorkspaceProfile,
-    model_id: str = "openai/gpt-4.1",
+    model_id: str = "",
     provider: ProviderConfig | None = None,
 ) -> GenerationResult:
     """
@@ -61,11 +50,15 @@ async def run_generation_agent(
 
         from skill_gen.models.skill import SkillFile, SkillType, SkillInput, SkillOutput, CredentialRef
 
+        _prov = provider or ProviderConfig()
+        effective_model = model_id or _prov.resolve_model("generation", _FALLBACK_MODEL)
+
         agent = make_completion_agent(
-            model_id=model_id,
-            name="GenerationAgent",
-            instructions=_INSTRUCTIONS,
-            provider=provider,
+            model_id=effective_model,
+            name=_AGENT_NAME,
+            instructions=GENERATION_INSTRUCTIONS,
+            provider=_prov,
+            prompt_version=GENERATION_PROMPT_VERSION,
         )
 
         profile_json = profile.model_dump_json(indent=2)
@@ -75,7 +68,12 @@ async def run_generation_agent(
             f"WORKSPACE PROFILE:\n{profile_json}"
         )
 
-        raw = await run_structured(agent, prompt, _RawGenerationResult)
+        raw = await run_structured(
+            agent, prompt, _RawGenerationResult,
+            agent_name=_AGENT_NAME,
+            model_id=effective_model,
+            prompt_version=GENERATION_PROMPT_VERSION,
+        )
 
         # Convert raw output to validated SkillFile objects, skipping any with invalid commands
         valid_skills: list[SkillFile] = []
@@ -109,3 +107,4 @@ async def run_generation_agent(
         if not isinstance(e, ImportError):
             logger.warning("generation_agent_failed", error=str(e))
         return GenerationResult()
+

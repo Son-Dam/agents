@@ -1,4 +1,4 @@
-"""MAF client factory with retry middleware (FR-037)."""
+"""MAF client factory with retry middleware (FR-037) and tracing."""
 from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
@@ -6,9 +6,9 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
-from skill_gen.models.provider import ProviderConfig
+from skill_gen.models.provider import LLMProvider, ProviderConfig
 from skill_gen.utils.logging import get_logger
-from skill_gen.utils.provider_factory import create_provider
+from skill_gen.utils.provider_factory import create_copilot_agent, create_provider
 
 logger = get_logger(__name__)
 
@@ -39,16 +39,38 @@ def make_completion_agent(
     name: str,
     instructions: str,
     provider: ProviderConfig | None = None,
+    *,
+    prompt_version: str = "unversioned",
 ) -> "Agent":  # type: ignore[type-arg]
     """Create a MAF agent backed by the given model and provider.
 
-    The model is configured on the underlying chat client; ``as_agent`` itself
-    does not accept a model parameter.
+    Routes to the native GitHub Copilot SDK path when
+    ``provider.provider == GITHUB_COPILOT``; otherwise creates an
+    OpenAI-compatible client.
+
+    The *prompt_version* string is logged at DEBUG so prompt iteration can be
+    correlated across runs without changing agent semantics.
     """
     if not _MAF_AVAILABLE:
         raise RuntimeError("MAF not installed. Install agent-framework to use LLM agents.")
 
-    client = create_provider(provider, model=model_id)
+    _prov = provider or ProviderConfig()
+    logger.debug(
+        "make_completion_agent",
+        agent_name=name,
+        model_id=model_id,
+        provider=_prov.provider.value,
+        prompt_version=prompt_version,
+    )
+
+    if _prov.provider == LLMProvider.GITHUB_COPILOT:
+        return create_copilot_agent(  # type: ignore[return-value]
+            name=name,
+            instructions=instructions,
+            model_id=model_id if model_id != "" else None,
+        )
+
+    client = create_provider(_prov, model=model_id)
     return client.as_agent(  # type: ignore[attr-defined,no-any-return]
         name=name,
         instructions=instructions,
@@ -109,6 +131,9 @@ async def run_structured(
     *,
     max_retries: int = _MAX_RETRIES,
     sleep: Callable[[float], Awaitable[None]] | None = None,
+    agent_name: str = "",
+    model_id: str = "",
+    prompt_version: str = "unversioned",
 ) -> _T:
     """Run an agent and return a parsed structured output, with FR-037 retries.
 
@@ -117,9 +142,22 @@ async def run_structured(
     ``ValidationError``) or when a transient HTTP error occurs (5xx / connection
     errors). HTTP 429 honors the ``Retry-After`` header. On parse failures that
     exhaust all retries, raises :class:`StructuredOutputParseError`.
+
+    Keyword-only tracing parameters (*agent_name*, *model_id*, *prompt_version*)
+    are forwarded to structured log events at DEBUG level so calls can be
+    correlated across retries without affecting agent semantics.
     """
     do_sleep = sleep or asyncio.sleep
     last_parse_reason: str | None = None
+
+    trace: dict[str, Any] = {
+        "agent_name": agent_name,
+        "model_id": model_id,
+        "prompt_version": prompt_version,
+        "response_format": response_format.__name__,
+    }
+
+    logger.debug("run_structured_start", **trace)
 
     for attempt in range(max_retries + 1):
         try:
@@ -132,12 +170,18 @@ async def run_structured(
                     attempt=attempt + 1,
                     status=_status_code(error),
                     error=str(error),
+                    **trace,
                 )
                 await do_sleep(delay if delay is not None else float(2**attempt))
                 continue
             if _is_parse_error(error):
                 last_parse_reason = str(error)
-                logger.debug("structured_output_parse_failure", attempt=attempt + 1, error=str(error))
+                logger.debug(
+                    "structured_output_parse_failure",
+                    attempt=attempt + 1,
+                    error=str(error),
+                    **trace,
+                )
                 if attempt < max_retries:
                     await do_sleep(float(2**attempt))
                     continue
@@ -148,6 +192,7 @@ async def run_structured(
 
         value = getattr(response, "value", None)
         if value is not None:
+            logger.debug("run_structured_success", attempt=attempt + 1, **trace)
             return value  # type: ignore[no-any-return]
 
         last_parse_reason = "response.value is None"
@@ -155,6 +200,7 @@ async def run_structured(
             "structured_output_parse_failure",
             attempt=attempt + 1,
             raw=str(getattr(response, "text", ""))[:2000],
+            **trace,
         )
         if attempt < max_retries:
             await do_sleep(float(2**attempt))
@@ -162,3 +208,4 @@ async def run_structured(
     raise StructuredOutputParseError(
         f"STRUCTURED_OUTPUT_PARSE_FAILURE after {max_retries} retries: {last_parse_reason}"
     )
+

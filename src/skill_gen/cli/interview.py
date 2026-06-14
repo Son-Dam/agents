@@ -39,25 +39,35 @@ def interview(
     max_questions: int = typer.Option(10, "--max-questions", help="Maximum gaps to ask about."),
     non_interactive: bool = typer.Option(False, "--non-interactive", help="Skip all questions; mark gaps deferred."),
     provider: str = typer.Option(
-        "github_models", "--provider", help="LLM provider for question generation: github_models|openai|anthropic."
+        "github_models", "--provider", help="LLM provider: github_models|openai|anthropic|github_copilot."
+    ),
+    provider_base_url: Optional[str] = typer.Option(
+        None, "--provider-base-url", help="Override the provider's base URL."
+    ),
+    config: Optional[Path] = typer.Option(
+        None, "--config", help="Path to .skill-gen.yaml config file."
+    ),
+    model: Optional[str] = typer.Option(
+        None, "--model", help="Model override for the interview agent (e.g. 'openai/gpt-4o', 'auto')."
     ),
 ) -> None:
     """Fill workspace profile gaps via interactive developer interview."""
-    from skill_gen.models.provider import LLMProvider, ProviderConfig
     from skill_gen.models.workspace_profile import WorkspaceProfile, InterviewAnswer
     from skill_gen.core.interview.gap_detector import detect_gaps
     from skill_gen.core.interview.merger import apply_answers
+    from skill_gen.utils.config import resolve_provider_config
     from skill_gen.utils.serialization import write_json
 
     if not profile.exists():
         typer.echo(f"Error: profile {profile} does not exist.", err=True)
         raise typer.Exit(2)
 
-    try:
-        provider_config = ProviderConfig(provider=LLMProvider(provider))
-    except ValueError:
-        typer.echo(f"Error: unknown provider '{provider}'.", err=True)
-        raise typer.Exit(2)
+    provider_config = resolve_provider_config(
+        provider_arg=provider,
+        base_url_arg=provider_base_url,
+        config_path=config,
+        model_arg=model,
+    )
 
     workspace_profile = WorkspaceProfile.model_validate_json(profile.read_text())
 

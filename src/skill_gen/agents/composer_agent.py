@@ -1,6 +1,7 @@
 """MAF composer agent — synthesises multi-step workflow skills from the registry."""
 from __future__ import annotations
 from pydantic import BaseModel
+from skill_gen.agents.prompts import COMPOSER_INSTRUCTIONS, COMPOSER_PROMPT_VERSION
 from skill_gen.models.agent_contracts import CompositionResult
 from skill_gen.models.registry import SkillRegistry
 from skill_gen.models.workspace_profile import WorkspaceProfile
@@ -9,29 +10,8 @@ from skill_gen.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
-_INSTRUCTIONS = """\
-You are a senior platform engineer composing end-to-end workflow skill files.
-You receive a validated skill registry and must identify natural multi-step workflows
-that combine 2 or more existing skills into a single runnable procedure.
-
-Common workflow patterns to look for:
-- deploy + health-check (deploy then verify)
-- db-migrate + restart (schema migration followed by service restart)
-- build + test + publish (CI pipeline)
-- investigate-logs + query-db (incident investigation workflow)
-- backup + restore (disaster recovery)
-
-For each workflow, generate a SkillFile with skill_type="workflow":
-- name: kebab-case, prefixed with "workflow-"
-- description: one sentence describing the end-to-end procedure
-- commands: the ordered sequence of concrete, runnable shell commands (no {{...}} placeholders)
-- body: step-by-step markdown with fenced code blocks
-- triggers: keywords that would invoke this workflow
-- source_profile_ids: IDs of the constituent skills
-
-Only generate workflows where the combination is clearly useful.
-Return structured JSON matching the CompositionResult schema.
-If no useful workflows exist, return an empty workflows list with a note."""
+_AGENT_NAME = "ComposerAgent"
+_FALLBACK_MODEL = "openai/gpt-4.1"
 
 
 class _RawWorkflowOutput(BaseModel):
@@ -58,7 +38,7 @@ class _RawCompositionResult(BaseModel):
 async def run_composer_agent(
     registry: SkillRegistry,
     profile: WorkspaceProfile,
-    model_id: str = "openai/gpt-4.1",
+    model_id: str = "",
     provider: ProviderConfig | None = None,
 ) -> CompositionResult:
     """Compose workflow skills from validated registry. Falls back to empty result."""
@@ -70,11 +50,15 @@ async def run_composer_agent(
         import json
         from skill_gen.models.skill import SkillFile, SkillType, SkillInput, SkillOutput, CredentialRef
 
+        _prov = provider or ProviderConfig()
+        effective_model = model_id or _prov.resolve_model("composer", _FALLBACK_MODEL)
+
         agent = make_completion_agent(
-            model_id=model_id,
-            name="ComposerAgent",
-            instructions=_INSTRUCTIONS,
-            provider=provider,
+            model_id=effective_model,
+            name=_AGENT_NAME,
+            instructions=COMPOSER_INSTRUCTIONS,
+            provider=_prov,
+            prompt_version=COMPOSER_PROMPT_VERSION,
         )
 
         payload = {
@@ -90,7 +74,12 @@ async def run_composer_agent(
             + json.dumps(payload, indent=2, default=str)
         )
 
-        raw = await run_structured(agent, prompt, _RawCompositionResult)
+        raw = await run_structured(
+            agent, prompt, _RawCompositionResult,
+            agent_name=_AGENT_NAME,
+            model_id=effective_model,
+            prompt_version=COMPOSER_PROMPT_VERSION,
+        )
 
         valid_workflows: list[SkillFile] = []
         skipped = list(raw.skipped_patterns)
